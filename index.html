@@ -169,6 +169,16 @@
   .btn.sel-del-btn:hover { background: #ff6b78; border-color: #ff6b78; color: #fff; }
   .btn.sel-del-btn:disabled { opacity: 0.35; cursor: default; background: var(--surface); border-color: var(--border2); color: var(--text2); }
   .snap-sel-hint { font-size: 9px; color: var(--text3); margin-top: 6px; line-height: 1.5; }
+  /* Вибір проміжку: за датами і «перший тап — початок, другий — кінець» */
+  .snap-range { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
+  .snap-range .date-input { flex: 1 1 110px; margin: 0; padding: 5px 6px; font-size: 11px; }
+  .snap-range .lbl { font-size: 10px; color: var(--text3); }
+  .snap-range .btn { padding: 5px 9px; }
+  .btn.range-on { background: rgba(199,125,255,0.16); border-color: var(--accent4); color: var(--accent4); }
+  .snapshot-item.range-start .snap-check { box-shadow: 0 0 0 2px var(--accent4); }
+  .snap-range-tip { font-size: 10px; color: var(--accent4); margin-bottom: 8px; line-height: 1.5; }
+  .mob-sheet .snap-range .lbl { font-size: 12px; }
+  .mob-sheet .snap-range .btn, .mob-sheet .snap-range-btn { font-size: 13px; padding: 10px 12px; }
 
   .add-snap-form { padding: 12px; }
   .date-input {
@@ -2726,9 +2736,55 @@ function pluralUk(n, one, few, many) {
 }
 function snapWord(n) { return pluralUk(n, 'момент', 'моменти', 'моментів'); }
 
+// ─── ВИБІР ПРОМІЖКУ ───
+// 1) За датами: «з … по …» → «Вибрати» ставить галочки всім моментам між ними.
+// 2) Режим «↔ Проміжок»: перший тап — початок, другий — кінець, вибираються всі
+//    моменти між ними (як Shift+клік, але й на телефоні). Потім можна ще один.
+let snapRangeTap = false;
+let _snapRangeStart = null;
+let _snapSelDates = { from: '', to: '' };
+
+function _snapSelResetRange() {
+  snapRangeTap = false;
+  _snapRangeStart = null;
+  const cur = getCurrentSnap();
+  const d = cur ? cur.date : '';
+  _snapSelDates = { from: d, to: d };
+}
+
+function toggleSnapRangeTap() {
+  snapRangeTap = !snapRangeTap;
+  _snapRangeStart = null;
+  refreshSnapSelUI();
+}
+
+function snapSelByDates() {
+  const a = _snapSelDates.from, b = _snapSelDates.to;
+  if (!a || !b) { toast('Вибери обидві дати', 'warn'); return; }
+  const lo = a < b ? a : b, hi = a < b ? b : a;
+  let n = 0;
+  state.snapshots.forEach(s => { if (s.date >= lo && s.date <= hi) { snapSel.add(s.id); n++; } });
+  if (!n) toast('Між цими датами моментів немає', 'warn');
+  refreshSnapSelUI();
+}
+
+// Тап по моменту в режимі вибору (ПК і телефон)
+function _snapPickTap(id) {
+  if (!snapRangeTap) { toggleSnapPick(id); return; }
+  if (!_snapRangeStart) {
+    snapSel.add(id);
+    snapSelAnchor = id;
+    _snapRangeStart = id;
+  } else {
+    pickSnapRange(_snapRangeStart, id);
+    _snapRangeStart = null;
+  }
+}
+
 function toggleSnapSelMode(on) {
   snapSelMode = on === undefined ? !snapSelMode : !!on;
   if (!snapSelMode) { snapSel.clear(); snapSelAnchor = null; }
+  _snapSelResetRange();
   refreshSnapSelUI();
 }
 
@@ -2761,17 +2817,18 @@ function onSnapItemClick(e, id) {
   if (!snapSelMode && !withMods) { selectSnapshot(id); return; }
   if (!snapSelMode) {
     snapSelMode = true;
+    _snapSelResetRange();
     // Shift+клік зі звичайного режиму — діапазон від моменту, що зараз на карті
     snapSelAnchor = state.currentSnapId;
   }
   if (e.shiftKey && snapSelAnchor) pickSnapRange(snapSelAnchor, id);
-  else toggleSnapPick(id);
+  else _snapPickTap(id);
   refreshSnapSelUI();
 }
 
 function onMobSnapItemClick(id) {
   if (!snapSelMode) { selectSnapshot(id); closeMobSheets(); return; }
-  toggleSnapPick(id);
+  _snapPickTap(id);
   refreshSnapSelUI();
 }
 
@@ -2786,6 +2843,15 @@ function snapSelBarHtml(mob) {
         : `<button class="sel-link" onclick="snapSelAll()">усі</button>`}
       <button class="sel-link" onclick="toggleSnapSelMode(false)">скасувати</button>
     </div>
+    <div class="snap-range">
+      <span class="lbl">з</span>
+      <input class="date-input" type="date" value="${_snapSelDates.from}" onchange="_snapSelDates.from=this.value">
+      <span class="lbl">по</span>
+      <input class="date-input" type="date" value="${_snapSelDates.to}" onchange="_snapSelDates.to=this.value">
+      <button class="btn" onclick="snapSelByDates()" title="Поставити галочки всім моментам між цими датами">Вибрати</button>
+    </div>
+    <button class="btn snap-range-btn${snapRangeTap ? ' range-on' : ''}" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="toggleSnapRangeTap()">↔ Проміжок у списку${snapRangeTap ? ': увімкнено' : ''}</button>
+    ${snapRangeTap ? `<div class="snap-range-tip">${_snapRangeStart ? 'Тепер тапни останній момент проміжку' : 'Тапни перший момент проміжку, потім останній — виберуться всі між ними'}</div>` : ''}
     <button class="btn sel-del-btn" onclick="deleteSelectedSnapshots()"${n ? '' : ' disabled'}>🗑 Видалити ${n ? n + ' ' + snapWord(n) : 'вибрані'}</button>
     ${mob ? '' : `<div class="snap-sel-hint">Клік — поставити/зняти галочку.<br>Shift+клік — діапазон. Esc — вийти.</div>`}`;
 }
@@ -2807,6 +2873,7 @@ function refreshSnapSelUI() {
     list.classList.toggle('sel-mode', snapSelMode);
     list.querySelectorAll('.snapshot-item[data-snap]').forEach(it => {
       it.classList.toggle('picked', snapSel.has(it.dataset.snap));
+      it.classList.toggle('range-start', snapSelMode && snapRangeTap && it.dataset.snap === _snapRangeStart);
     });
     const tg = document.getElementById(toggleId);
     tg.hidden = !has;
