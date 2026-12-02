@@ -19,7 +19,7 @@
     --surface2: #252830;
     --border: rgba(255,255,255,0.08);
     --border2: rgba(255,255,255,0.15);
-    --accent: #0a84ff;
+    --accent: #ffffff;
     --accent2: #0099ff;
     --accent3: #ff6b35;
     --accent4: #c77dff;
@@ -84,7 +84,7 @@
   .btn.danger { border-color: var(--danger); }
   .btn.danger:hover { background: var(--danger); color: #fff; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; }
-  .btn.primary:hover { background: #409cff; }
+  .btn.primary:hover { background: #e8e8ed; }
   .header-right { display: flex; align-items: center; gap: 8px; }
   .badge { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 10px; color: var(--text2); }
   
@@ -121,7 +121,7 @@
     font-size: 9px; font-weight: 700; flex-shrink: 0;
     border: 2px solid var(--border2); background: var(--surface2); color: var(--text2);
   }
-  .snapshot-item.active .snap-dot { border-color: var(--accent); background: rgba(10,132,255,0.14); color: var(--accent); }
+  .snapshot-item.active .snap-dot { border-color: var(--accent); background: rgba(255,255,255,0.14); color: var(--accent); }
   .snap-info { flex: 1; min-width: 0; }
   .snap-date { font-size: 11px; font-weight: 700; color: var(--text); }
   .snap-count { font-size: 9px; color: var(--text3); }
@@ -155,7 +155,7 @@
   }
   .sel-mode .snap-check { display: flex; }
   .sel-mode .snap-del { display: none; }
-  .snapshot-item.picked { background: rgba(10,132,255,0.07); }
+  .snapshot-item.picked { background: rgba(255,255,255,0.07); }
   .snapshot-item.picked .snap-check { background: var(--accent); border-color: var(--accent); color: #000; }
   .timeline-scroll .snapshot-item { user-select: none; }
   .snap-sel-row { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
@@ -280,7 +280,7 @@
     content: ''; position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
     width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
   }
-  .cal-day.span { background: rgba(10,132,255,0.09); }
+  .cal-day.span { background: rgba(255,255,255,0.09); }
   .cal-day.cur { background: var(--accent); color: #000; }
   .cal-day.cur::after { background: #000; }
   .cal-day.before { opacity: 0.35; }
@@ -323,7 +323,7 @@
   }
   .draft-seg button + button { border-left: 1px solid var(--border2); }
   .draft-seg button:hover { color: var(--text); }
-  .draft-seg button.on { background: rgba(10,132,255,0.16); color: var(--accent); font-weight: 700; }
+  .draft-seg button.on { background: rgba(255,255,255,0.16); color: var(--accent); font-weight: 700; }
   .draft-seg button.on.add { background: rgba(46,213,115,0.18); color: var(--success); }
   .draft-seg button.on.erase { background: rgba(255,71,87,0.18); color: var(--danger); }
   .draft-hint { font-size: 10px; color: var(--text3); flex-basis: 100%; text-align: center; }
@@ -533,18 +533,18 @@
     -webkit-appearance: none;
     width: 16px; height: 16px; border-radius: 50%;
     background: var(--accent); border: 2px solid var(--bg);
-    box-shadow: 0 0 0 3px rgba(10,132,255,0.2);
+    box-shadow: 0 0 0 3px rgba(255,255,255,0.2);
     cursor: grab; transition: box-shadow 0.15s, transform 0.1s;
   }
   input[type=range]::-webkit-slider-thumb:active {
     cursor: grabbing;
-    box-shadow: 0 0 0 5px rgba(10,132,255,0.3);
+    box-shadow: 0 0 0 5px rgba(255,255,255,0.3);
     transform: scale(1.15);
   }
   input[type=range]::-moz-range-thumb {
     width: 16px; height: 16px; border-radius: 50%;
     background: var(--accent); border: 2px solid var(--bg);
-    box-shadow: 0 0 0 3px rgba(10,132,255,0.2);
+    box-shadow: 0 0 0 3px rgba(255,255,255,0.2);
     cursor: grab; transition: box-shadow 0.15s;
   }
   input[type=range]::-moz-range-track {
@@ -757,7 +757,7 @@
 
     /* Timeline sheet items */
     .mob-sheet .snapshot-item { border-radius: var(--r); margin-bottom: 4px; border: 1px solid var(--border); }
-    .mob-sheet .snapshot-item.picked { border-color: rgba(10,132,255,0.45); }
+    .mob-sheet .snapshot-item.picked { border-color: rgba(255,255,255,0.45); }
     .mob-sheet .snap-check { width: 22px; height: 22px; font-size: 14px; border-radius: 6px; }
     .mob-sheet .snap-sel-toggle { font-size: 11px; padding: 6px 14px; }
     .mob-sheet .sel-link { font-size: 13px; padding: 8px 10px; }
@@ -1014,7 +1014,7 @@
   }
   .mh-more:hover { border-color: var(--border2); color: var(--text); background: var(--surface); }
   .mh-new { border-style: dashed; border-color: var(--border2); background: transparent; }
-  .mh-new .mh-thumb { display: flex; align-items: center; justify-content: center; background: rgba(10,132,255,0.04); }
+  .mh-new .mh-thumb { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); }
   .mh-new-plus { font-size: 44px; line-height: 1; color: var(--accent); font-weight: 300; }
   .mh-new .mh-name { color: var(--accent); }
   .mh-empty { grid-column: 1 / -1; color: var(--text3); font-size: 12px; padding: 8px 2px; line-height: 1.7; }
@@ -1049,8 +1049,8 @@
     box-shadow: 0 1px 4px rgba(0,0,0,0.5);
   }
   .ruler-label-div {
-    background: rgba(17,19,24,0.9); border: 1px solid #ffd166;
-    border-radius: 6px; padding: 3px 9px;
+    background: #16181d; border: 1px solid #ffd166;
+    border-radius: 999px; padding: 3px 9px; transform: translate(-50%, -50%); display: inline-block;
     font-family: 'JetBrains Mono', monospace; font-size: 11px;
     color: #ffd166; white-space: nowrap;
     box-shadow: 0 2px 8px rgba(0,0,0,0.5);
@@ -1116,7 +1116,7 @@
     color: #000; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
     padding: 7px 12px; cursor: pointer; transition: background 0.15s; white-space: nowrap;
   }
-  .bs-search-btn:hover { background: #409cff; }
+  .bs-search-btn:hover { background: #ffffff; }
   .bs-results {
     max-height: 220px; overflow-y: auto;
     display: flex; flex-direction: column; gap: 3px;
@@ -1138,7 +1138,7 @@
   .bs-active-item {
     display: flex; align-items: center; gap: 8px;
     padding: 5px 8px; border-radius: var(--r);
-    background: rgba(10,132,255,0.08); border: 1px solid rgba(10,132,255,0.3);
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.3);
     font-size: 11px; color: var(--text);
   }
   .bs-active-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
@@ -1390,7 +1390,7 @@
   .sty-opts { display: flex; flex-direction: column; gap: 6px; }
   .sty-opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r); border: 1px solid var(--border); cursor: pointer; }
   .sty-opt:hover { border-color: var(--border2); }
-  .sty-opt.on { border-color: var(--accent); background: rgba(10,132,255,0.06); }
+  .sty-opt.on { border-color: var(--accent); background: rgba(255,255,255,0.06); }
   .sty-opt input { accent-color: var(--accent); margin: 0; }
   .sty-opt-main { flex: 1; min-width: 0; }
   .sty-opt-title { font-size: 11px; color: var(--text); }
@@ -1490,7 +1490,7 @@
     --surface: rgba(255,255,255,0.08); --surface2: rgba(255,255,255,0.13);
     --r: 12px; --r2: 18px; --r3: 26px;
     /* Акцент — системний синій iOS, тло — чисто чорне, скло — нейтрально-сіре */
-    --accent: #0a84ff; --accent2: #5e5ce6;
+    --accent: #ffffff; --accent2: #5e5ce6;
     --bg: #000000; --bg2: #0b0b0c; --bg3: #151517;
     --glass: rgba(28,28,30,0.40);
     --glass-strong: rgba(20,20,22,0.62);
@@ -1504,7 +1504,7 @@
   /* На синьому — білий текст (як у iOS), а не чорний з бірюзової теми */
   .btn.active, .cal-day.cur, .snapshot-item.picked .snap-check, .draft-seg button.on { color: #fff; }
   .cal-day.cur::after { background: #fff; }
-  .draft-seg button.on { background: rgba(10,132,255,0.28); }
+  .draft-seg button.on { background: rgba(255,255,255,0.28); }
   /* Закриті шторки на телефоні раніше ховались під непрозорою нижньою панеллю;
      крізь скляну вони просвічували смугою — ховаємо повністю, поки закриті */
   .mob-sheet { transition: transform 0.3s cubic-bezier(0.32,0.72,0,1), visibility 0s linear 0.3s; }
@@ -1549,7 +1549,7 @@
   .tool-btn { color: var(--text); border: none !important; }
   @media (hover: hover) { .tool-btn:hover, .snap-nav-btn:hover:not(:disabled) { background: rgba(255,255,255,0.12) !important; } }
   .tool-btn.active {
-    background: var(--accent) !important; color: #ffffff !important;
+    background: var(--accent) !important; color: #000 !important;
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.45);
   }
   .tool-sep { background: rgba(255,255,255,0.14); width: 1px; }
@@ -1581,7 +1581,7 @@
     font-family: var(--font-mono); font-size: 14px;
   }
   .dr-li:hover { background: rgba(255,255,255,0.08); }
-  .dr-li.on { background: rgba(10,132,255,0.22); }
+  .dr-li.on { background: rgba(255,255,255,0.22); }
   .dr-li svg.ico { width: 17px; height: 17px; color: var(--accent); flex-shrink: 0; }
   .dr-li .draft-sw { margin: 0; flex-shrink: 0; }
   .dr-li-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1607,7 +1607,7 @@
   .nt-chart-modal.fl { position: relative; }
 
   /* Позначка «1/2» (кілька моментів за одну дату) — капсула в акценті */
-  .snap-seq { background: rgba(10,132,255,0.20); color: #6ab0ff; border: none; border-radius: 999px; font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 7px; letter-spacing: 0; }
+  .snap-seq { background: rgba(255,255,255,0.20); color: #ffffff; border: none; border-radius: 999px; font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 7px; letter-spacing: 0; }
   /* На кнопці з датою «1/2» — у кутку, поверх: кнопка не міняє ширину. Ширина
      кнопки постійна, хоч яка довжина дати */
   .map-snap-badge { position: relative; }
@@ -1615,7 +1615,7 @@
   .snap-badge-date { min-width: 0 !important; white-space: nowrap; }
   .snap-badge-date .snap-seq {
     position: absolute; top: -7px; right: -7px; margin: 0; font-size: 9px; padding: 2px 6px;
-    background: #0a84ff; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4); pointer-events: none;
+    background: #ffffff; color: #000; box-shadow: 0 2px 8px rgba(0,0,0,0.4); pointer-events: none;
   }
 
   /* Лінійка — скляна картка, як інші панелі */
@@ -1637,6 +1637,7 @@
     white-space: nowrap;
   }
   .leaflet-tooltip.mc-tooltip::before { display: none; }
+  .leaflet-tooltip.mc-tooltip { transition: none !important; }
   .mc-tip { position: relative; padding-right: 30px; min-height: 22px; display: flex; flex-direction: column; justify-content: center; }
   .mc-tip-name { font-size: 13px; font-weight: 600; color: #111; }
   .mc-tooltip > .mc-tip-name { padding: 0; }
@@ -1742,8 +1743,8 @@
     font-size: 12px; font-weight: 600; padding: 7px 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
   }
   .btn:hover { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.2); color: var(--text); }
-  .btn.primary { background: var(--accent); border-color: transparent; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
-  .btn.primary:hover { background: #409cff; color: #ffffff; }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #000; box-shadow: none; }
+  .btn.primary:hover { background: #e8e8ed; color: #000; }
   .btn.danger { border-color: rgba(255,90,105,0.5); color: #ff8a94; }
   .btn.danger:hover { background: var(--danger); color: #fff; }
 
@@ -1751,7 +1752,7 @@
   .form-input, .form-select, .date-input, .mh-search, .mh-sort, .cal-sel, .map-name-input, .mh-name-input {
     background: rgba(255,255,255,0.08); border: 1px solid transparent; border-radius: 12px; color: var(--text);
   }
-  .form-input:focus, .form-select:focus, .date-input:focus, .mh-search:focus, .cal-sel:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10,132,255,0.18); }
+  .form-input:focus, .form-select:focus, .date-input:focus, .mh-search:focus, .cal-sel:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,255,255,0.18); }
   .mh-search { border-radius: 999px; }
 
   /* Вкладки правої панелі — сегментований перемикач, як в iOS */
@@ -1763,7 +1764,7 @@
   .panel-section { border-bottom: 1px solid rgba(255,255,255,0.07); }
   .snapshot-item { border-bottom: none; margin: 2px 6px; border-radius: 14px; }
   .snapshot-item:hover { background: rgba(255,255,255,0.07); }
-  .snapshot-item.active { background: rgba(10,132,255,0.16); }
+  .snapshot-item.active { background: rgba(255,255,255,0.16); }
   .snapshot-item.active::before { display: none; }
   .snap-dot { border-width: 1.5px; }
   .section-label { letter-spacing: 0.04em; text-transform: none; font-size: 11px; font-weight: 600; color: var(--text2); }
@@ -1825,10 +1826,10 @@
   .mob-sheet-title .el-head { margin: 0; }
   .eh-area {
     flex-shrink: 0; min-width: 54px; max-width: 96px; height: 46px; padding: 0 8px;
-    border-radius: 14px; background: rgba(10,132,255,0.14); border: 1px solid rgba(10,132,255,0.28);
+    border-radius: 14px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.28);
     display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
   }
-  .eh-area b { font: 700 13px var(--font-head); color: #4da3ff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .eh-area b { font: 700 13px var(--font-head); color: #ffffff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .eh-area span { font-size: 10px; color: var(--text3); margin-top: 1px; }
   .eh-titles { flex: 1; min-width: 0; }
   .eh-name { font: 700 16px var(--font-head); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1876,7 +1877,7 @@
   .eh-pen { width: 13px; height: 13px; flex-shrink: 0; fill: none; stroke: var(--text3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
   .eh-titles.editing .eh-name-row { display: none; }
   .eh-name-input { width: 100%; box-sizing: border-box; font: 700 16px var(--font-head); color: var(--text);
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(10,132,255,0.6); border-radius: 10px;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.6); border-radius: 10px;
     padding: 4px 8px; outline: none; margin: -5px 0 -1px; }
   .mob-sheet-title .eh-name-input { font-size: 17px; }
   /* Вкладки «Всё / Заливка / Обводка» */
@@ -1888,15 +1889,15 @@
   .pt-chips { display: flex; gap: 5px; }
   .pt-chips button { flex: 1; height: 34px; border-radius: 10px; cursor: pointer; font-size: 14px;
     background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); color: var(--text2); }
-  .pt-chips button.on { background: rgba(10,132,255,0.18); border-color: rgba(10,132,255,0.7); color: #fff; }
+  .pt-chips button.on { background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.7); color: #fff; }
   .pt-toggle { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
   .pt-toggle span { font: 600 14px var(--font-head); color: var(--text); }
   .ios-sw { position: relative; width: 50px; height: 30px; border-radius: 15px; border: 0; padding: 0; cursor: pointer;
     background: rgba(120,120,128,0.36); transition: background 0.2s; flex-shrink: 0; }
   .ios-sw i { position: absolute; top: 2px; left: 2px; width: 26px; height: 26px; border-radius: 50%; background: #fff;
     box-shadow: 0 2px 6px rgba(0,0,0,0.3); transition: transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1); }
-  .ios-sw.on { background: #0a84ff; }
-  .ios-sw.on i { transform: translateX(20px); }
+  .ios-sw.on { background: #ffffff; }
+  .ios-sw.on i { transform: translateX(20px); background: #1c1c1e; }
   .form-sub { text-transform: none; letter-spacing: 0; color: var(--text3); font-weight: 400; margin-left: 4px; }
 
 
@@ -1932,7 +1933,7 @@
   /* тулбар — синя лінза замість заливки вибраної кнопки */
   .header-toolbar.has-lens .ui-lens { background: var(--accent);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
-  .header-toolbar.has-lens .ui-lens.drag { background: rgba(10,132,255,0.55);
+  .header-toolbar.has-lens .ui-lens.drag { background: rgba(255,255,255,0.55);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 8px 24px rgba(0,0,0,0.45); }
   .header-toolbar.has-lens .tool-btn.active { background: transparent !important; box-shadow: none !important; }
   .header-toolbar.has-lens .tool-btn.hot { color: #fff !important; }
@@ -1946,7 +1947,7 @@
   .snap-sel-toggle { background: rgba(255,255,255,0.08) !important; border: 1px solid rgba(255,255,255,0.12) !important;
     border-radius: 999px !important; color: var(--text) !important; font: 600 12px var(--font-head) !important;
     letter-spacing: 0 !important; padding: 6px 14px !important; }
-  .snap-sel-toggle.on { background: #0a84ff !important; border-color: #0a84ff !important; color: #fff !important; }
+  .snap-sel-toggle.on { background: #ffffff !important; border-color: #ffffff !important; color: #000 !important; }
   .ssb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   .ssb-count { font: 500 13px var(--font-head); color: var(--text2); }
   .ssb-count b { font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 2px; }
@@ -1959,13 +1960,13 @@
   .ssb-field input { flex: 1; min-width: 0; width: 100%; background: transparent; border: 0; outline: none; padding: 0;
     color: var(--text); font: 500 13px var(--font-head); color-scheme: dark; -webkit-appearance: none; appearance: none; }
   .ssb-field input::-webkit-calendar-picker-indicator { display: none; }
-  .ssb-go { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: rgba(10,132,255,0.2);
-    color: #4da3ff; font: 600 13px var(--font-head); cursor: pointer; }
+  .ssb-go { height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: rgba(255,255,255,0.2);
+    color: #ffffff; font: 600 13px var(--font-head); cursor: pointer; }
   .ssb-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .ssb-pill, .ssb-del { display: flex; align-items: center; justify-content: center; gap: 7px; height: 42px; border-radius: 14px;
     font: 600 13px var(--font-head); cursor: pointer; }
   .ssb-pill { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); color: var(--text); }
-  .ssb-pill.on { background: rgba(10,132,255,0.2); border-color: rgba(10,132,255,0.7); color: #fff; }
+  .ssb-pill.on { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.7); color: #fff; }
   .ssb-del { background: rgba(255,69,58,0.9); border: 0; color: #fff; }
   .ssb-del:disabled { background: rgba(255,255,255,0.05); color: var(--text3); cursor: default; }
   .ssb-pill .ico, .ssb-del .ico { width: 17px; height: 17px; }
@@ -1978,7 +1979,7 @@
   .cp-quick { flex-shrink: 0; width: 124px; box-sizing: border-box; padding: 6px 10px 5px; border-radius: 12px; cursor: pointer;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden;
     background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); touch-action: none; user-select: none; -webkit-user-select: none; }
-  .cp-quick.picked { background: rgba(10,132,255,0.16); border-color: rgba(10,132,255,0.6); }
+  .cp-quick.picked { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.6); }
   .cp-q-txt { display: flex; flex-direction: column; align-items: center; line-height: 1.15; pointer-events: none; }
   .cp-q-txt span { font-size: 10px; color: var(--text3); }
   .cp-q-txt b { font: 600 13px var(--font-head); color: var(--text); white-space: nowrap; }
@@ -1994,6 +1995,58 @@
   .fl { touch-action: none; -webkit-user-select: none; user-select: none; }
   .fl input, .fl textarea { -webkit-user-select: text; user-select: text; }
   .fl-grip { display: none !important; }
+
+  .file-menu-item.on .fm-ico { background: #fff; color: #000; border-radius: 10px; }
+
+  /* Заборона виділення на всьому сайті (поля вводу — як завжди) */
+  html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+  /* Круг з ✕ унизу: віднести на нього панель — закрити */
+  #flTrash {
+    position: fixed; left: 50%; bottom: calc(120px + env(safe-area-inset-bottom, 0px)); z-index: 10000;
+    width: 64px; height: 64px; margin-left: -32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; pointer-events: none;
+    background: rgba(30,30,34,0.72); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+    border: 1px solid rgba(255,255,255,0.18); color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 10px 30px rgba(0,0,0,0.45);
+    opacity: 0; transform: translateY(24px) scale(0.6);
+    transition: opacity 0.18s, transform 0.22s cubic-bezier(0.3, 1.3, 0.5, 1), background 0.15s;
+  }
+  #flTrash .ico { width: 26px; height: 26px; }
+  #flTrash.show { opacity: 1; transform: none; }
+  #flTrash.hot { background: #ff453a; border-color: transparent; transform: scale(1.22); }
+  @media (min-width: 769px) { #flTrash { bottom: 48px; } }
+  .fl.fl-closing { opacity: 0.55; }
+
+  /* Список карт: вибір кількох */
+  .mh-check { display: none; position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.8); background: rgba(0,0,0,0.35); box-sizing: border-box; }
+  .maps-home.sel .mh-check { display: block; }
+  .maps-home.sel .mh-more { display: none; }
+  .mh-card.picked { outline: 2px solid #fff; outline-offset: -2px; }
+  .mh-card.picked .mh-check { background: #fff; border-color: #fff; }
+  .mh-card.picked .mh-check::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px;
+    border: solid #000; border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); }
+  .mh-sel-btn { white-space: nowrap; }
+  .mh-selbar { display: none; position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5001;
+    align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 22px;
+    background: rgba(28,28,30,0.9); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+    border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 30px rgba(0,0,0,0.5); max-width: 520px; margin: 0 auto; }
+  .mh-selbar.show { display: flex; }
+  .mh-sb-count { flex: 1; font: 500 13px var(--font-head); color: var(--text2); }
+  .mh-sb-count b { font-size: 17px; color: var(--text); margin-right: 2px; }
+  .mh-selbar .ssb-del { padding: 0 16px; }
+  .maps-home.sel .mh-body { padding-bottom: 90px; }
+  /* Меню ⋮ над картками — щільне (крізь скло просвічували картки) */
+  #mhMenu, #fileMenu { background: rgba(28,28,30,0.96) !important; }
+  /* Власне вікно підтвердження */
+  .modal-overlay.app-confirm { z-index: 100000; display: flex; }
+  .ac-box { width: 340px; max-width: calc(100vw - 32px); padding: 20px !important; }
+  .ac-msg { font: 500 15px var(--font-head); color: var(--text); line-height: 1.4; white-space: pre-line; margin-bottom: 18px; }
+  .ac-btns { display: flex; gap: 8px; }
+  .ac-btns .btn { flex: 1; justify-content: center; padding: 12px; font-size: 14px; }
+  .ac-btns .ac-ok { background: #ff453a; border-color: #ff453a; color: #fff; font-weight: 700; }
 
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
@@ -2035,7 +2088,7 @@
           <span class="t-glyph">T</span><span class="tool-tooltip">Текст</span>
         </button>
         <div class="tool-sep"></div>
-        <button class="tool-btn trim-btn desk-only" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного">
+        <button class="tool-btn trim-btn desk-only" style="display:none;" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного">
           <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg><span class="tool-tooltip">Обрезать остальные по границе выбранного полигона</span>
         </button>
         <button class="tool-btn" id="tool-ruler" onclick="toolClick('ruler')" title="Линейка">
@@ -2064,6 +2117,9 @@
     <button class="tool-btn side-extra" onclick="openBasemapModal()" title="Дизайн карты">
       <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.7-.9 1.3-1.9-.5-1.1.2-2.3 1.4-2.3H17a4 4 0 0 0 4-4C21 7.3 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.1"/><circle cx="10" cy="7.5" r="1.1"/><circle cx="14.5" cy="7.5" r="1.1"/></svg><span class="tool-tooltip">Дизайн карты</span>
     </button>
+    <button class="tool-btn side-extra" id="tool-trimhold" onclick="toggleTrimHold()" title="Обрезка по границе: зажмите полигон — остальные обрежутся по нему">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg><span class="tool-tooltip">Обрезка по границе</span>
+    </button>
     <button class="tool-btn side-extra" id="tool-lock" onclick="toggleMoveLock()" title="Заблокировать перемещение объектов">
       <svg class="ico" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2.4"/><path d="M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2"/></svg><span class="tool-tooltip">Блокировка перемещения</span>
     </button>
@@ -2072,7 +2128,7 @@
        ⋯ праворуч (⋯ — дизайн, блокування, файл) -->
   <button class="mob-float undo-btn" onclick="undoAction()" title="Отменить"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span></button>
   <button class="mob-float redo-btn" onclick="redoAction()" title="Повторить"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></span></button>
-  <button class="mob-float trim-btn" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg></span></button>
+  <button class="mob-float trim-btn" style="display:none;" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg></span></button>
   <button class="mob-float more-btn" id="moreBtn" onclick="toggleFileMenu(this)" title="Ещё: дизайн карты, блокировка, мои карты, экспорт, импорт"><svg class="ico fill" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg></button>
 
   <!-- LEFT: TIMELINE — на ПК плаваюча картка поверх карти, заввишки за вмістом -->
@@ -2179,7 +2235,7 @@
 <!-- NEW TERR HOVER TOOLTIP -->
 <div id="ntHoverTooltip">
   <div class="nt-tt-area" id="ntTtArea"></div>
-  <div class="nt-tt-label" id="ntTtLabel"></div>
+  <div class="nt-tt-label" id="ntTtLabel" style="display:none;"></div>
 </div>
 
 <!-- MONTHLY CHART MODAL -->
@@ -2239,7 +2295,6 @@
 <!-- МОЇ КАРТИ — домашній екран (як у Google My Maps) -->
 <div class="maps-home" id="mapsHome" style="display:none;">
   <div class="mh-top">
-    <div class="logo">Map<span>Chrono</span></div>
     <div class="mh-title">Мои карты</div>
     <div class="mh-spacer"></div>
     <input class="mh-search" id="mhSearch" type="search" placeholder="Поиск карты…" oninput="renderMapsHome()">
@@ -2249,11 +2304,13 @@
       <option value="name">По названию</option>
     </select>
     <button class="btn" onclick="document.getElementById('homeImportFile').click()" title="JSON или KML — отдельной новой картой">↑ Импорт</button>
+    <button class="btn mh-sel-btn" id="mhSelBtn" onclick="mhToggleSelect()">Выбрать</button>
     <input type="file" id="homeImportFile" accept=".json,.kml" style="display:none" onchange="homeImport(event)">
   </div>
   <div class="mh-body">
     <div class="mh-grid" id="mhGrid"></div>
   </div>
+  <div class="mh-selbar" id="mhSelBar"></div>
 </div>
 <div class="file-menu" id="mhMenu" style="display:none;"></div>
 
@@ -2265,6 +2322,9 @@
   </button>
   <button class="file-menu-item mob-only" id="fmLockItem" onclick="toggleMoveLock()">
     <span class="fm-ico" id="fmLockIco"></span><span><b>Блокировка перемещения</b><small id="fmLockSub"></small></span>
+  </button>
+  <button class="file-menu-item" id="fmTrimItem" onclick="toggleTrimHold()">
+    <span class="fm-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg></span><span><b>Обрезка по границе</b><small id="fmTrimSub"></small></span>
   </button>
   <div class="file-menu-sep mob-only"></div>
   <button class="file-menu-item" onclick="closeFileMenu();openMapsHome()">
@@ -4289,8 +4349,7 @@ function addElementToMap(el, snapColor) {
       ? photoIcon(el.photo, col, el.iconSize || 40, el.rotation || 0)
       : colorIcon(col, el.emoji || '📍', el.iconSize || 14);
     layer = L.marker(el.latlng, { icon, draggable: !moveLocked });
-    if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {permanent: false, direction: 'top', className: 'mc-tooltip'});
-    _tipNoHover(layer);
+    // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
     layer.on('dragstart', function() {
       // Редагування старого моменту — попереджаємо; при відмові вертаємо маркер
       if (!guardEdit()) layer._editBlocked = true;
@@ -4309,8 +4368,7 @@ function addElementToMap(el, snapColor) {
     });
   } else if (el.type === 'line') {
     layer = L.polyline(el.points, { color: col, weight: el.weight ?? 3, opacity: 0.85 });
-    if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {direction: 'top', className: 'mc-tooltip'});
-    _tipNoHover(layer);
+    // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
   } else if (el.type === 'polygon' || el.type === 'boundary') {
     // Межа (boundary) рендериться так само, як полігон — має всі його властивості,
     // але без редагування вершин (див. showVertexMarkers / drag нижче).
@@ -4334,8 +4392,7 @@ function addElementToMap(el, snapColor) {
       layer._fillOpacity = el.opacity ?? 0.25;
       layer._elId = el.id;
     }
-    layer.bindTooltip(_tipHtml(el), {sticky: false, direction: 'top', className: 'mc-tooltip', interactive: true});
-    _tipNoHover(layer);
+    // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
   } else if (el.type === 'circle') {
     const cw = (el.weight != null) ? el.weight : 2;
     const strokeCol = el.strokeColor || col;
@@ -4355,8 +4412,7 @@ function addElementToMap(el, snapColor) {
       layer._fillOpacity = el.opacity ?? 0.2;
       layer._elId = el.id;
     }
-    if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {direction: 'top', className: 'mc-tooltip'});
-    _tipNoHover(layer);
+    // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
   } else if (el.type === 'label') {
     const lRot = el.rotation || 0;
     let labelHtml;
@@ -4541,17 +4597,7 @@ function addElementToMap(el, snapColor) {
 // ═══════════════════════════════════════════════
 // TOOLS & DRAWING
 // ═══════════════════════════════════════════════
-// На екрані — лише один віджет: картка малювання / лінійка, злиття, «Новые
-// территории» (з їх налаштуваннями й графіком) або пошук меж. Відкрили новий —
-// попередній закрився.
-function _closeWidgetsExcept(kind) {
-  if (kind !== 'tool' && ['area', 'polygon', 'line', 'ruler'].includes(activeTool)) setTool('select');
-  if (kind !== 'merge' && mergeMode) exitMergeMode();
-  if (kind !== 'bsearch') { const bp = document.getElementById('boundarySearchPanel'); if (bp && bp.classList.contains('open')) closeBoundarySearch(); }
-}
-
 function setTool(t) {
-  if (['area', 'polygon', 'line', 'ruler'].includes(t) && t !== activeTool) _closeWidgetsExcept('tool');
   if (activeTool === 'area' && t !== 'area') _areaExit();
   // Exit merge mode if switching to another tool
   if (mergeMode && t !== 'merge') {
@@ -4563,6 +4609,14 @@ function setTool(t) {
   }
   activeTool = t;
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  // кнопки-перемикачі світяться, поки їхнє ввімкнене (віджет «Новые территории» лишається).
+  // try: на старті сторінки ці змінні ще можуть бути не оголошені
+  try {
+    if (newTerrVisible) document.getElementById('tool-newterr')?.classList.add('active');
+    const bsp = document.getElementById('boundarySearchPanel');
+    if (bsp && bsp.classList.contains('open')) document.getElementById('tool-boundary')?.classList.add('active');
+    if (trimHold) document.getElementById('tool-trimhold')?.classList.add('active');
+  } catch (_) {}
   const tb = document.getElementById('tool-'+t);
   if (tb) tb.classList.add('active');
   
@@ -5138,6 +5192,64 @@ function _syncLockUI() {
 }
 _syncLockUI();
 
+// Обрізка по межі — режим (як блокування): увімкнено → зажати полігон ~0.5 с, і
+// решта полігонів моменту обріжеться по його межі (одна дія ↩). Налаштування —
+// окремий ключ браузера (зручність, не дані карт).
+let trimHold = false;
+try { trimHold = localStorage.getItem('mapchrono_trimhold') === '1'; } catch (e) {}
+function toggleTrimHold() {
+  trimHold = !trimHold;
+  try { localStorage.setItem('mapchrono_trimhold', trimHold ? '1' : '0'); } catch (e) {}
+  _syncTrimUI();
+}
+function _syncTrimUI() {
+  const sub = document.getElementById('fmTrimSub');
+  if (sub) sub.textContent = trimHold ? 'включено — зажмите полигон, остальные обрежутся по нему' : 'выключено';
+  const it = document.getElementById('fmTrimItem');
+  if (it) it.classList.toggle('on', trimHold);
+  const tb = document.getElementById('tool-trimhold');
+  if (tb) {
+    tb.classList.toggle('active', trimHold);
+    const tt = tb.querySelector('.tool-tooltip');
+    if (tt) tt.textContent = trimHold ? 'Обрезка по границе: включена — зажмите полигон' : 'Обрезка по границе: выключена';
+  }
+}
+_syncTrimUI();
+// Полігон моменту під точкою: спершу вибраний, далі — верхній
+function _polyAt(ll) {
+  const snap = getCurrentSnap();
+  if (!snap) return null;
+  const pt = map.latLngToLayerPoint(ll);
+  const hit = el => {
+    const l = mapLayers[el.id];
+    return l && l._containsPoint && !el.hidden && (el.type === 'polygon' || el.type === 'boundary') && l._containsPoint(pt);
+  };
+  const sel = selectedElement ? findEl(selectedElement) : null;
+  if (sel && hit(sel)) return sel;
+  for (let i = snap.elements.length - 1; i >= 0; i--) if (hit(snap.elements[i])) return snap.elements[i];
+  return null;
+}
+(function _trimHoldInit() {
+  const box = map.getContainer();
+  let lp = null;
+  const cancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+  box.addEventListener('pointerdown', e => {
+    cancel();
+    if (!trimHold || activeTool !== 'select' || e.button > 0 || (e.isPrimary === false)) return;
+    const el = _polyAt(map.mouseEventToLatLng(e));
+    if (!el) return;
+    lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+      lp = null;
+      if (selectedElement !== el.id) selectElement(el.id);
+      _suppressNextClick('#map');          // відпускання пальця — не клік (не знімати виділення)
+      if (navigator.vibrate) navigator.vibrate(12);
+      trimOthersBySelected();
+    }, 550) };
+  });
+  box.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancel(); });
+  ['pointerup', 'pointercancel'].forEach(t => box.addEventListener(t, cancel));
+})();
+
 // ─── SNAP CACHE ───
 // Раніше getSnapPoint() на КОЖЕН рух миші проєктував УСІ вершини всіх елементів
 // (latLngToContainerPoint + sqrt на кожну) — з десятками тисяч вершин це і було
@@ -5466,6 +5578,11 @@ function updateGhostPositions(el, col, ring, idx) {
 // SELECT ELEMENT
 // ═══════════════════════════════════════════════
 function selectElement(id) {
+  // Виділення знято або перейшло на інший об'єкт — його підказка зникає одразу
+  if (typeof _openTipLayer !== 'undefined' && _openTipLayer && (!id || mapLayers[id] !== _openTipLayer)) {
+    try { _openTipLayer.closeTooltip(); } catch (_) {}
+    _openTipLayer = null;
+  }
   // Only flag as "just selected" when switching to a DIFFERENT element.
   // If the same element is clicked again (e.g. clicking inside an already-selected
   // polygon), don't set the flag so onMapClick can deselect on a single click.
@@ -6052,13 +6169,21 @@ function _tipHtml(el) {
     + (a > 0 ? `<div class="mc-tip-area">${formatArea(a)}</div>` : '')
     + `<button class="mc-tip-x" data-tip="${el.id}" title="Закрыть">✕</button></div>`;
 }
-// ✕ на підказці: закриваємо вже на відпусканні пальця (клік на iPhone міг не дійти)
+// ✕ на підказці: закриваємо вже на відпусканні пальця. На iPhone клік, що йде
+// після цього, «провалювався» крізь щойно прибрану підказку на полігон — той знову
+// відкривав підказку і знімав виділення. Тож наступний клік після ✕ гасимо.
+let _tipXUntil = 0;
 ['pointerup', 'click'].forEach(type => document.addEventListener(type, e => {
   const x = e.target.closest && e.target.closest('.mc-tip-x');
-  if (!x) return;
+  if (!x) {
+    if (type === 'click' && Date.now() < _tipXUntil) { _tipXUntil = 0; e.stopPropagation(); e.preventDefault(); }
+    return;
+  }
   e.stopPropagation(); e.preventDefault();
   const l = mapLayers[x.dataset.tip];
   if (l && l.closeTooltip) l.closeTooltip();
+  if (type === 'pointerup') _tipXUntil = Date.now() + 700;
+  else _tipXUntil = 0;
 }, true));
 // На телефоні підказка не відкривається «наведенням»: iPhone, побачивши, що дотик
 // щось показав, не передавав сам тап — полігон виділявся лише з другого разу.
@@ -7130,6 +7255,7 @@ async function _openMap(id, opts = {}) {
   const m = idx.find(x => x.id === id);
   if (m) { m.openedAt = Date.now(); saveMapsIndex(idx); }
   _homeVisible = false;
+  if (_mhSel) mhToggleSelect(false);
   document.getElementById('mapsHome').style.display = 'none';
   if (!opts.fromHistory) _setMapHash(id, !opts.replace);
   updateMapSelectorUI();
@@ -7176,14 +7302,14 @@ function renderMapsHome() {
   const t = m => sort === 'updated' ? (m.updatedAt || 0) : (m.openedAt || m.updatedAt || m.createdAt || 0);
   list.sort(sort === 'name' ? (a, b) => (a.name || '').localeCompare(b.name || '', 'ru') : (a, b) => t(b) - t(a));
 
-  const newCard = q ? '' : `
+  const newCard = (q || _mhSel) ? '' : `
     <div class="mh-card mh-new" onclick="homeCreateMap()" title="Создать пустую карту">
       <div class="mh-thumb"><span class="mh-new-plus">＋</span></div>
       <div class="mh-info"><div class="mh-info-main"><div class="mh-name">Новая карта</div><div class="mh-meta">пустая, название дадите сразу</div></div></div>
     </div>`;
   const cards = list.map(m => `
-    <div class="mh-card" data-id="${m.id}" onclick="openMap('${m.id}')" title="Открыть «${escHtml(m.name)}»">
-      <div class="mh-thumb">${_mhThumb(m)}</div>
+    <div class="mh-card${_mhSel && _mhSel.has(m.id) ? ' picked' : ''}" data-id="${m.id}" onclick="mhCardClick('${m.id}')" title="${_mhSel ? 'Выбрать' : 'Открыть'} «${escHtml(m.name)}»">
+      <div class="mh-thumb">${_mhThumb(m)}<span class="mh-check"></span></div>
       <div class="mh-info">
         <div class="mh-info-main">
           <div class="mh-name">${escHtml(m.name || 'Без названия')}</div>
@@ -7196,6 +7322,7 @@ function renderMapsHome() {
   if (!all.length) empty = `<div class="mh-empty">Здесь пока пусто. Создайте первую карту или импортируйте сохранённую (JSON / KML).</div>`;
   else if (!list.length) empty = `<div class="mh-empty">Ничего не найдено по «${escHtml(q)}».</div>`;
   grid.innerHTML = newCard + cards + empty;
+  _mhRenderSelBar(all);
   if (all.some(m => m.preview === undefined)) _mhFillMissingPreviews();
 }
 
@@ -7406,16 +7533,82 @@ async function duplicateMap(mapId) {
 }
 
 // Видалити можна й останню карту — тоді список просто порожній
-function deleteMap(mapId) {
-  const index = getMapsIndex();
-  const meta = index.find(m => m.id === mapId);
+async function deleteMap(mapId) {
+  const meta = getMapsIndex().find(m => m.id === mapId);
   if (!meta) return;
-  if (!confirm(`Удалить карту «${meta.name}»?\nВсе её моменты и элементы будут потеряны — восстановить не получится.`)) return;
+  if (!(await appConfirm(`Удалить карту «${meta.name}»?\nВсе её моменты и элементы будут потеряны — восстановить не получится.`, 'Удалить'))) return;
+  _deleteMapNow(mapId);
+  if (_homeVisible) renderMapsHome(); else openMapsHome();
+}
+// Саме видалення, без питань (питає той, хто викликає)
+function _deleteMapNow(mapId) {
+  const index = getMapsIndex();
   saveMapsIndex(index.filter(m => m.id !== mapId));
   deleteMapData(mapId);
   ['mapchrono_view_', 'mapchrono_nt_'].forEach(p => { try { localStorage.removeItem(p + mapId); } catch(e) {} });
   if (activeMapId === mapId) _unloadMap();
-  if (_homeVisible) renderMapsHome(); else openMapsHome();
+}
+
+// Вікно підтвердження в стилі сайту. Повертає Promise<true|false>.
+function appConfirm(msg, okText) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay app-confirm';
+    ov.innerHTML = `<div class="modal ac-box"><div class="ac-msg"></div>
+      <div class="ac-btns"><button class="btn" data-a="0">Отмена</button><button class="btn ac-ok" data-a="1"></button></div></div>`;
+    ov.querySelector('.ac-msg').textContent = msg;
+    ov.querySelector('.ac-ok').textContent = okText || 'OK';
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]');
+      if (!b && e.target !== ov) return;
+      ov.remove();
+      resolve(!!(b && b.dataset.a === '1'));
+    });
+    document.body.appendChild(ov);
+  });
+}
+
+// ── Вибір кількох карт: «Выбрать» → тап по картках → «Удалить» ──
+let _mhSel = null;   // Set id, коли увімкнено режим вибору
+function mhToggleSelect(on) {
+  _mhSel = (on === undefined ? !_mhSel : on) ? new Set() : null;
+  closeMhMenu();
+  document.getElementById('mapsHome').classList.toggle('sel', !!_mhSel);
+  const b = document.getElementById('mhSelBtn');
+  if (b) b.textContent = _mhSel ? 'Готово' : 'Выбрать';
+  renderMapsHome();
+}
+function mhCardClick(id) {
+  if (!_mhSel) { openMap(id); return; }
+  if (_mhSel.has(id)) _mhSel.delete(id); else _mhSel.add(id);
+  renderMapsHome();
+}
+function _mhRenderSelBar(all) {
+  const bar = document.getElementById('mhSelBar');
+  if (!bar) return;
+  if (!_mhSel) { bar.innerHTML = ''; bar.classList.remove('show'); return; }
+  for (const id of Array.from(_mhSel)) if (!all.some(m => m.id === id)) _mhSel.delete(id);
+  const n = _mhSel.size, allOn = n === all.length && n > 0;
+  bar.innerHTML = `<div class="mh-sb-count"><b>${n}</b> из ${all.length}</div>
+    <button class="ssb-chip" onclick="mhSelAll(${allOn ? 'false' : 'true'})">${allOn ? 'Снять все' : 'Все'}</button>
+    <button class="ssb-del" onclick="mhDeleteSelected()"${n ? '' : ' disabled'}>${_EH_ICO.trash}<span>Удалить${n ? ' ' + n : ''}</span></button>`;
+  bar.classList.add('show');
+}
+function mhSelAll(on) {
+  if (!_mhSel) return;
+  _mhSel = on ? new Set(getMapsIndex().map(m => m.id)) : new Set();
+  renderMapsHome();
+}
+async function mhDeleteSelected() {
+  if (!_mhSel || !_mhSel.size) return;
+  const ids = Array.from(_mhSel);
+  const metas = getMapsIndex().filter(m => ids.includes(m.id));
+  const snaps = metas.reduce((a, m) => a + (m.snapCount || 0), 0);
+  const names = metas.slice(0, 4).map(m => `«${m.name}»`).join(', ') + (metas.length > 4 ? ` и ещё ${metas.length - 4}` : '');
+  const word = pluralUk(ids.length, 'карту', 'карты', 'карт');
+  if (!(await appConfirm(`Удалить ${ids.length} ${word}: ${names}?\nВсего ${snaps} ${snapWord(snaps)} — восстановить не получится.`, 'Удалить'))) return;
+  ids.forEach(_deleteMapNow);
+  mhToggleSelect(false);
 }
 // Закрити карту в редакторі (після видалення відкритої)
 function _unloadMap() {
@@ -8127,6 +8320,31 @@ function _flZone(e, el) {
   }
   return 'move';
 }
+// Як закрити кожну панель, коли її віднесли на круг з ✕ унизу
+const _FL_CLOSE = {
+  draft: () => setTool('select'),
+  ruler: () => setTool('select'),
+  merge: () => exitMergeMode(),
+  ntwidget: () => clearNewTerrLayers(),
+  ntsettings: () => closeNewTerrPanel(),
+  ntchart: () => closeNtChart(),
+  bsearch: () => closeBoundarySearch(),
+};
+function _flTrash() {
+  let t = document.getElementById('flTrash');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'flTrash';
+    t.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    document.body.appendChild(t);
+  }
+  return t;
+}
+function _flTrashHit(t, x, y) {
+  const r = t.getBoundingClientRect();
+  return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) < r.width / 2 + 24;
+}
+
 function _flDown(e, el) {
   const zone = _flZone(e, el);
   if (!zone || e.button > 0) return;
@@ -8154,6 +8372,14 @@ function _flDown(e, el) {
     if (zone === 'move') {
       el.style.left = Math.max(60 - w0, Math.min(x0 + dx, window.innerWidth - 60)) + 'px';
       el.style.top = Math.max(0, Math.min(y0 + dy, window.innerHeight - 40)) + 'px';
+      // несемо вниз — з'являється круг з ✕; панель над ним — круг збільшується
+      if (_FL_CLOSE[el._flKey]) {
+        const t = _flTrash();
+        if (dy > 40) t.classList.add('show');
+        const hot = t.classList.contains('show') && _flTrashHit(t, ev.clientX, ev.clientY);
+        t.classList.toggle('hot', hot);
+        el.classList.toggle('fl-closing', hot);
+      }
     } else if (zone === 'rb') {
       el.style.height = Math.max(100, Math.min(h0 + dy, window.innerHeight - y0 - 4)) + 'px';
       el.style.maxHeight = 'none'; el.style.overflow = 'auto';
@@ -8174,6 +8400,16 @@ function _flDown(e, el) {
     el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
     if (!started) return;
     el.classList.remove('fl-active');
+    const t = document.getElementById('flTrash');
+    const drop = !!(t && t.classList.contains('hot'));
+    if (t) t.classList.remove('show', 'hot');
+    el.classList.remove('fl-closing');
+    if (drop && _FL_CLOSE[el._flKey]) {
+      _suppressNextClick('.fl');
+      _FL_CLOSE[el._flKey]();
+      _placeToasts();
+      return;
+    }
     _suppressNextClick('.fl');   // кнопка під пальцем після перетягування не натискається
     const rr = el.getBoundingClientRect();
     const st = _flLoad(el._flKey) || {};
@@ -8183,7 +8419,6 @@ function _flDown(e, el) {
       st.w = el.offsetWidth;
       if (zone === 'rb' || st.h) st.h = rr.height;
     }
-    _flSave(el._flKey, st);
     _placeToasts();
   };
   el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -8207,8 +8442,19 @@ function _floatify(el, key, mode) {
     el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') _flHover(e, el); });
     el.addEventListener('dblclick', e => { if (_flZone(e, el) === 'move') { _flReset(el); _placeToasts(); } });
   }
-  const st = _flLoad(key);
-  if (st && el.getClientRects().length) _flApply(el, st);
+  // Сховали панель — наступного разу вона з'явиться на звичному місці й звичного
+  // розміру (як до того, як панелі стали рухомими); посунути можна, поки відкрита
+  // (MutationObserver, а не IntersectionObserver: той у фоновій вкладці запізнювався)
+  if (!el._flMO) {
+    el._flMO = new MutationObserver(() => {
+      if (el.getClientRects().length || el._flScale === 1 && !el.style.left) return;
+      _FL_PROPS.forEach(p => { el.style[p] = ''; });
+      el._flScale = 1;
+    });
+    const opts = { attributes: true, attributeFilter: ['style', 'class'] };
+    el._flMO.observe(el, opts);
+    if (el.parentElement && el.parentElement !== document.body) el._flMO.observe(el.parentElement, opts);
+  }
 }
 
 function toast(msg, type='') {
@@ -8629,7 +8875,6 @@ map.on('mousemove', e => {
   const areaEl = document.getElementById('ntTtArea');
   areaEl.textContent = (hit.sign > 0 ? '+' : '−') + formatArea(hit.km2);
   areaEl.style.color = hit.sign > 0 ? hit.color : 'var(--danger)';
-  document.getElementById('ntTtLabel').textContent = (hit.sign > 0 ? 'появилось · ' : 'потеряно · ') + hit.name;
   tt.style.borderColor = hit.color;
   tt.style.left = (e.originalEvent.clientX + 16) + 'px';
   tt.style.top = (e.originalEvent.clientY - 40) + 'px';
@@ -9444,7 +9689,7 @@ function addRulerPoint(latlng) {
       icon: L.divIcon({
         className: '',
         html: `<div class="ruler-label-div">${formatDist(dist)}</div>`,
-        iconAnchor: [0, 10]
+        iconSize: null, iconAnchor: [0, 0]
       }),
       interactive: false, zIndexOffset: 600
     }).addTo(map);
@@ -9530,7 +9775,6 @@ map.on('dblclick', function(e) {
 // ═══════════════════════════════════════════════
 
 function toggleMergeMode() {
-  if (!mergeMode) _closeWidgetsExcept('merge');
   mergeMode = !mergeMode;
   const btn = document.getElementById('tool-merge');
   if (mergeMode) {
@@ -10445,7 +10689,6 @@ function toggleBoundarySearch() {
   if (panel.classList.contains('open')) {
     closeBoundarySearch();
   } else {
-    _closeWidgetsExcept('bsearch');
     panel.classList.add('open');
     if (btn) btn.classList.add('active');
     _floatify(panel, 'bsearch');
