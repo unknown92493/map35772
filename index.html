@@ -1550,7 +1550,7 @@
   @media (hover: hover) { .tool-btn:hover, .snap-nav-btn:hover:not(:disabled) { background: rgba(255,255,255,0.12) !important; } }
   .tool-btn.active {
     background: var(--accent) !important; color: #ffffff !important;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 18px rgba(10,132,255,0.45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45);
   }
   .tool-sep { background: rgba(255,255,255,0.14); width: 1px; }
   .tool-tooltip { background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-edge); border-radius: 999px; padding: 4px 10px; color: var(--text); }
@@ -1632,22 +1632,22 @@
 
   /* Підказка над об'єктом: назва, нижче сірим — площа, ✕ */
   .leaflet-tooltip.mc-tooltip {
-    background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    border: 1px solid var(--glass-edge); border-radius: 14px; color: var(--text);
-    box-shadow: var(--glass-shine), var(--glass-drop); padding: 7px 12px; font-family: var(--font-mono);
+    background: #ffffff; border: none; border-radius: 18px; color: #111; opacity: 1 !important;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.35); padding: 8px 14px; font-family: var(--font-mono);
     white-space: nowrap;
   }
   .leaflet-tooltip.mc-tooltip::before { display: none; }
-  .mc-tip { position: relative; padding-right: 22px; }
-  .mc-tip-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .mc-tip { position: relative; padding-right: 30px; min-height: 22px; display: flex; flex-direction: column; justify-content: center; }
+  .mc-tip-name { font-size: 13px; font-weight: 600; color: #111; }
   .mc-tooltip > .mc-tip-name { padding: 0; }
-  .mc-tip-area { font-size: 11px; color: var(--text2); margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .mc-tip-area { font-size: 11px; color: #6e6e73; margin-top: 1px; font-variant-numeric: tabular-nums; }
   .mc-tip-x {
-    position: absolute; top: -2px; right: -6px; width: 22px; height: 22px; border-radius: 999px; border: none;
-    background: rgba(255,255,255,0.12); color: var(--text2); font-size: 11px; line-height: 1; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; padding: 0;
+    position: absolute; top: 50%; right: -6px; transform: translateY(-50%); width: 26px; height: 26px; border-radius: 999px; border: none;
+    background: rgba(0,0,0,0.07); color: #6e6e73; font-size: 12px; line-height: 1; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation;
   }
-  .mc-tip-x:hover { background: rgba(255,255,255,0.22); color: var(--text); }
+  .mc-tip-x::after { content: ''; position: absolute; inset: -8px; }
+  .mc-tip-x:hover { background: rgba(0,0,0,0.12); color: #111; }
   /* Жести нижньої плашки: без виділення тексту й системного меню на довгий тап */
   .snap-nav-btn, .snap-badge-mid { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .snap-badge-mid { touch-action: none; }
@@ -1742,7 +1742,7 @@
     font-size: 12px; font-weight: 600; padding: 7px 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
   }
   .btn:hover { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.2); color: var(--text); }
-  .btn.primary { background: var(--accent); border-color: transparent; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 16px rgba(10,132,255,0.3); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
   .btn.primary:hover { background: #409cff; color: #ffffff; }
   .btn.danger { border-color: rgba(255,90,105,0.5); color: #ff8a94; }
   .btn.danger:hover { background: var(--danger); color: #fff; }
@@ -1929,15 +1929,13 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -1px 0 rgba(255,255,255,0.08), 0 8px 24px rgba(0,0,0,0.45); }
   .mob-nav.has-lens .mob-nav-btn.active { background: transparent; box-shadow: none; }
   .mob-nav.has-lens .mob-nav-btn.hot { color: var(--accent); }
-  .mob-nav { touch-action: none; }
   /* тулбар — синя лінза замість заливки вибраної кнопки */
   .header-toolbar.has-lens .ui-lens { background: var(--accent);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 18px rgba(10,132,255,0.45); }
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
   .header-toolbar.has-lens .ui-lens.drag { background: rgba(10,132,255,0.55);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 8px 24px rgba(0,0,0,0.45), 0 0 18px rgba(10,132,255,0.35); }
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 8px 24px rgba(0,0,0,0.45); }
   .header-toolbar.has-lens .tool-btn.active { background: transparent !important; box-shadow: none !important; }
   .header-toolbar.has-lens .tool-btn.hot { color: #fff !important; }
-  .header-toolbar .tool-btn.active { touch-action: none; }
   @media (max-width: 768px) { .header-toolbar.has-lens { position: relative; } }
   /* перемикачі в панелях — лінза лише під час протяжки */
   .pt-seg.has-lens, .dr-seg.has-lens { position: relative; touch-action: none; }
@@ -1987,6 +1985,15 @@
   .cp-dots { display: flex; gap: 4px; pointer-events: none; }
   .cp-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.25); transition: background 0.2s; }
   .cp-dots i.on { background: #fff; }
+
+  /* Поле дати на iPhone: Safari задає йому власну мінімальну ширину й центрує текст —
+     поле вилазило за край шторки */
+  input[type=date] { -webkit-appearance: none; appearance: none; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+  /* Віджети: тягнути пальцем за будь-яке місце (списки всередині гортаються як завжди) */
+  .fl { touch-action: none; -webkit-user-select: none; user-select: none; }
+  .fl input, .fl textarea { -webkit-user-select: text; user-select: text; }
+  .fl-grip { display: none !important; }
 
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
@@ -3680,8 +3687,32 @@ function _snapGesturesInit() {
   const badge = document.querySelector('#snapBadge .snap-badge-mid');
   if (!badge) return;
   let x0 = null, i0 = 0, moved = false;
+  const stepTo = dx => {
+    // ближче — по одному моменту, далі — швидше (ступінь 1.35)
+    const steps = Math.sign(dx) * Math.round(Math.pow(Math.abs(dx) / 14, 1.35));
+    const n = state.snapshots.length;
+    const i = Math.max(0, Math.min(n - 1, i0 + steps));
+    if (state.snapshots[i] && state.snapshots[i].id !== state.currentSnapId) selectSnapshot(state.snapshots[i].id);
+  };
+  // iPhone: touch-події з preventDefault — дата листається, поки палець рухається
+  badge.addEventListener('touchstart', e => {
+    if (!state.snapshots.length || e.touches.length !== 1) return;
+    x0 = e.touches[0].clientX; moved = false;
+    i0 = state.snapshots.findIndex(s => s.id === state.currentSnapId);
+  }, { passive: true });
+  badge.addEventListener('touchmove', e => {
+    if (x0 == null) return;
+    const dx = e.touches[0].clientX - x0;
+    if (!moved && Math.abs(dx) < 8) return;
+    moved = true;
+    e.preventDefault();
+    stepTo(dx);
+  }, { passive: false });
+  const tEnd = () => { if (x0 != null && moved) _suppressNextClick('.snap-badge-mid'); x0 = null; };
+  badge.addEventListener('touchend', tEnd);
+  badge.addEventListener('touchcancel', tEnd);
   badge.addEventListener('pointerdown', e => {
-    if (!state.snapshots.length) return;
+    if (!state.snapshots.length || e.pointerType === 'touch') return;
     x0 = e.clientX; moved = false;
     i0 = state.snapshots.findIndex(s => s.id === state.currentSnapId);
     try { badge.setPointerCapture(e.pointerId); } catch (_) {}
@@ -3691,11 +3722,7 @@ function _snapGesturesInit() {
     const dx = e.clientX - x0;
     if (!moved && Math.abs(dx) < 8) return;
     moved = true;
-    // ближче — по одному моменту, далі — швидше (ступінь 1.35)
-    const steps = Math.sign(dx) * Math.round(Math.pow(Math.abs(dx) / 14, 1.35));
-    const n = state.snapshots.length;
-    const i = Math.max(0, Math.min(n - 1, i0 + steps));
-    if (state.snapshots[i] && state.snapshots[i].id !== state.currentSnapId) selectSnapshot(state.snapshots[i].id);
+    stepTo(dx);
   });
   const end = () => { if (x0 != null && moved) _suppressNextClick('.snap-badge-mid'); x0 = null; };
   badge.addEventListener('pointerup', end);
@@ -4263,6 +4290,7 @@ function addElementToMap(el, snapColor) {
       : colorIcon(col, el.emoji || '📍', el.iconSize || 14);
     layer = L.marker(el.latlng, { icon, draggable: !moveLocked });
     if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {permanent: false, direction: 'top', className: 'mc-tooltip'});
+    _tipNoHover(layer);
     layer.on('dragstart', function() {
       // Редагування старого моменту — попереджаємо; при відмові вертаємо маркер
       if (!guardEdit()) layer._editBlocked = true;
@@ -4282,6 +4310,7 @@ function addElementToMap(el, snapColor) {
   } else if (el.type === 'line') {
     layer = L.polyline(el.points, { color: col, weight: el.weight ?? 3, opacity: 0.85 });
     if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {direction: 'top', className: 'mc-tooltip'});
+    _tipNoHover(layer);
   } else if (el.type === 'polygon' || el.type === 'boundary') {
     // Межа (boundary) рендериться так само, як полігон — має всі його властивості,
     // але без редагування вершин (див. showVertexMarkers / drag нижче).
@@ -4306,6 +4335,7 @@ function addElementToMap(el, snapColor) {
       layer._elId = el.id;
     }
     layer.bindTooltip(_tipHtml(el), {sticky: false, direction: 'top', className: 'mc-tooltip', interactive: true});
+    _tipNoHover(layer);
   } else if (el.type === 'circle') {
     const cw = (el.weight != null) ? el.weight : 2;
     const strokeCol = el.strokeColor || col;
@@ -4326,6 +4356,7 @@ function addElementToMap(el, snapColor) {
       layer._elId = el.id;
     }
     if (el.name) layer.bindTooltip('<div class="mc-tip-name">' + escHtml(el.name) + '</div>', {direction: 'top', className: 'mc-tooltip'});
+    _tipNoHover(layer);
   } else if (el.type === 'label') {
     const lRot = el.rotation || 0;
     let labelHtml;
@@ -4516,7 +4547,6 @@ function addElementToMap(el, snapColor) {
 function _closeWidgetsExcept(kind) {
   if (kind !== 'tool' && ['area', 'polygon', 'line', 'ruler'].includes(activeTool)) setTool('select');
   if (kind !== 'merge' && mergeMode) exitMergeMode();
-  if (kind !== 'newterr' && newTerrVisible) { clearNewTerrLayers(); closeNtChart(); }
   if (kind !== 'bsearch') { const bp = document.getElementById('boundarySearchPanel'); if (bp && bp.classList.contains('open')) closeBoundarySearch(); }
 }
 
@@ -6022,13 +6052,27 @@ function _tipHtml(el) {
     + (a > 0 ? `<div class="mc-tip-area">${formatArea(a)}</div>` : '')
     + `<button class="mc-tip-x" data-tip="${el.id}" title="Закрыть">✕</button></div>`;
 }
-document.addEventListener('click', e => {
+// ✕ на підказці: закриваємо вже на відпусканні пальця (клік на iPhone міг не дійти)
+['pointerup', 'click'].forEach(type => document.addEventListener(type, e => {
   const x = e.target.closest && e.target.closest('.mc-tip-x');
   if (!x) return;
   e.stopPropagation(); e.preventDefault();
   const l = mapLayers[x.dataset.tip];
   if (l && l.closeTooltip) l.closeTooltip();
-}, true);
+}, true));
+// На телефоні підказка не відкривається «наведенням»: iPhone, побачивши, що дотик
+// щось показав, не передавав сам тап — полігон виділявся лише з другого разу.
+// Тепер тап і виділяє, і показує підказку (а попередня відкрита закривається).
+let _openTipLayer = null;
+function _tipNoHover(layer) {
+  if (!IS_TOUCH) return;
+  layer.off('mouseover', layer._openTooltip);
+  layer.off('mouseout', layer.closeTooltip);
+  layer.on('tooltipopen', () => {
+    if (_openTipLayer && _openTipLayer !== layer && _openTipLayer.closeTooltip) _openTipLayer.closeTooltip();
+    _openTipLayer = layer;
+  });
+}
 
 function updateElProp(elId, prop, val) {
   const snap = getCurrentSnap();
@@ -6755,9 +6799,10 @@ function saveMapData(mapId, data) {
       })
     : putString();
   // Повертаємо проміс запису — імпорт/дубль чекають його, перш ніж відкрити карту
-  const done = p.catch(e => {
+  const done = p.then(() => true, e => {
     console.error('[MapChrono] IDB save error:', e);
     toast(`Ошибка сохранения в IndexedDB: ${e.message}`, 'err');
+    return false;
   });
   // Поки запис іде, читати цю карту не можна: у Safari Blob, який саме
   // перезаписується, читається з помилкою (а карта на iPhone пишеться секундами)
@@ -7343,6 +7388,13 @@ async function duplicateMap(mapId) {
   if (!srcData) { toast('Не удалось прочитать карту', 'err'); return; }
   const newId = generateMapId();
   const newName = _uniqueMapName(meta.name + ' (копия)');
+  // Deep copy + reassign IDs to avoid conflicts
+  const newData = JSON.parse(JSON.stringify(srcData));
+  newData.mapName = newName;
+  newData.nextId = (newData.nextId || 1) + 10000;
+  // У список — лише коли дані вже записані: інакше (вкладку закрило / Safari не
+  // дописав) лишався запис «1850 моментов» без даних — «данных карты нет»
+  if (!(await saveMapData(newId, newData))) return;
   const idx = getMapsIndex();
   idx.push({
     id: newId, name: newName, color: MAP_COLORS[idx.length % MAP_COLORS.length],
@@ -7350,11 +7402,6 @@ async function duplicateMap(mapId) {
     snapCount: meta.snapCount, elCount: meta.elCount, preview: meta.preview,
   });
   saveMapsIndex(idx);
-  // Deep copy + reassign IDs to avoid conflicts
-  const newData = JSON.parse(JSON.stringify(srcData));
-  newData.mapName = newName;
-  newData.nextId = (newData.nextId || 1) + 10000;
-  await saveMapData(newId, newData);   // щоб копію можна було одразу відкрити
   if (_homeVisible) renderMapsHome();
 }
 
@@ -7462,17 +7509,22 @@ function importJsonAsNewMap(data, fileName) {
   const now = Date.now();
   let preview = '';
   try { preview = _mapPreviewSvg(data); } catch(e) {}
-  index.push({
+  const entry = {
     id: newId, name, color: MAP_COLORS[index.length % MAP_COLORS.length],
     createdAt: now, updatedAt: now, openedAt: now,
     snapCount: data.snapshots.length,
     elCount: data.snapshots.reduce((a, s) => a + ((s && s.elements) || []).length, 0),
     preview,
+  };
+  // Спершу дані, потім запис у списку: якщо запис не вдався (або Safari закрив
+  // вкладку посеред великого імпорту), у списку не лишиться карти без даних
+  Promise.resolve(saveMapData(newId, data)).then(ok => {
+    if (!ok) { toast(`Импорт «${name}» не сохранился — карта не добавлена`, 'err'); return; }
+    const idx = getMapsIndex();
+    idx.push(entry);
+    saveMapsIndex(idx);
+    openMap(newId);
   });
-  saveMapsIndex(index);
-  // Відкриваємо, коли запис уже в базі: інакше читання могло б випередити його
-  // і карту з моментами в списку було б прийнято за «нечитабельну»
-  Promise.resolve(saveMapData(newId, data)).then(() => openMap(newId));
 }
 
 // ─── МЕНЮ «ФАЙЛ» ───
@@ -7768,21 +7820,29 @@ function _cpQuickInit() {
   const chip = document.getElementById('cpQuick');
   if (!chip || chip._init) return;
   chip._init = true;
-  let x0 = null, done = false;
-  chip.addEventListener('pointerdown', e => { x0 = e.clientX; done = false; try { chip.setPointerCapture(e.pointerId); } catch (_) {} });
-  chip.addEventListener('pointermove', e => {
-    if (x0 == null || done) return;
-    const dx = e.clientX - x0;
-    if (Math.abs(dx) < 24) return;
-    done = true;
+  // Свайп живий: палець пройшов 24 px вправо — наступний день, вліво — той самий;
+  // можна водити туди-сюди не відпускаючи. Тап без руху — перемкнути.
+  let ax = null, moved = false;
+  const start = x => { ax = x; moved = false; };
+  const move = x => {
+    if (ax == null) return false;
+    const dx = x - ax;
+    if (Math.abs(dx) < 24) return moved;
+    moved = true;
+    ax = x;
     const opt = dx > 0 ? 1 : 0;
-    _cpSet(opt, opt === _cpOpt ? 0 : (dx > 0 ? 1 : -1));
-  });
-  chip.addEventListener('pointerup', () => {
-    if (x0 != null && !done) { const o = _cpOpt ? 0 : 1; _cpSet(o, o ? 1 : -1); }
-    x0 = null;
-  });
-  chip.addEventListener('pointercancel', () => { x0 = null; });
+    if (opt !== _cpOpt) _cpSet(opt, dx > 0 ? 1 : -1);
+    return true;
+  };
+  const end = () => { if (ax != null && !moved) { const o = _cpOpt ? 0 : 1; _cpSet(o, o ? 1 : -1); } ax = null; };
+  chip.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX); }, { passive: true });
+  chip.addEventListener('touchmove', e => { if (ax != null) { e.preventDefault(); move(e.touches[0].clientX); } }, { passive: false });
+  chip.addEventListener('touchend', e => { e.preventDefault(); end(); });
+  chip.addEventListener('touchcancel', () => { ax = null; });
+  chip.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; start(e.clientX); try { chip.setPointerCapture(e.pointerId); } catch (_) {} });
+  chip.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') move(e.clientX); });
+  chip.addEventListener('pointerup', e => { if (e.pointerType !== 'touch') end(); });
+  chip.addEventListener('pointercancel', () => { ax = null; });
   let acc = 0, accT = 0;
   chip.addEventListener('wheel', e => {
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
@@ -8049,75 +8109,102 @@ function _flApply(el, st) {
   el.style.top = Math.max(8, Math.min(st.y, vh - Math.min(r.height, vh - 16) - 8)) + 'px';
 }
 function _flReset(el) { _FL_PROPS.forEach(p => { el.style[p] = ''; }); el._flScale = 1; _flSave(el._flKey, null); }
+// Зони: бокові краї (16 px) — розмір (у вікон з прокруткою ще й нижній край);
+// решта панелі — перетягування, також із кнопок (кнопка натиснеться, якщо палець
+// не зрушив). Поля вводу, повзунки й списки, що гортаються, — не чіпаємо.
+const _FL_EDGE = 16;
 function _flZone(e, el) {
   const t = e.target;
   if (!t || !t.closest) return null;
-  if (t.closest('.fl-grip')) return 'resize';
-  if (t.closest('button, input, select, textarea, a, label, .dr-target, .dr-chip, .nt-sw-row')) return null;
-  if (t.closest('[data-drag]')) return 'move';
-  if (e.clientY - el.getBoundingClientRect().top <= 18) return 'move';   // смужка-ручка зверху
-  return t === el ? 'move' : null;
+  if (t.closest('input, select, textarea')) return null;
+  const r = el.getBoundingClientRect();
+  if (e.clientX - r.left <= _FL_EDGE) return 'rl';
+  if (r.right - e.clientX <= _FL_EDGE) return 'rr';
+  if (el._flMode !== 'scale' && r.bottom - e.clientY <= _FL_EDGE) return 'rb';
+  for (let n = t; n && n !== el; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) return null;
+  }
+  return 'move';
 }
 function _flDown(e, el) {
   const zone = _flZone(e, el);
   if (!zone || e.button > 0) return;
-  e.preventDefault();
-  const r = el.getBoundingClientRect();
-  const scale = el._flMode === 'scale', s0 = el._flScale || 1;
-  // Закріпити поточну геометрію: ширину завжди (інакше панель «left:12px; right:12px»
-  // стиснулась би до вмісту; offsetWidth — без урахування масштабу), висоту — лише
-  // коли тягнуть розмір у режимі 'size'
-  _flApply(el, { x: r.left, y: r.top, w: scale ? null : el.offsetWidth, h: zone === 'resize' && !scale ? r.height : null, s: s0 });
-  const sx = e.clientX, sy = e.clientY, x0 = r.left, y0 = r.top, w0 = r.width, h0 = r.height;
-  try { el.setPointerCapture(e.pointerId); } catch (_) {}
-  el.classList.add('fl-active');
+  // Дія починається, лише коли палець зрушив на 6 px — простий тап лишається
+  // тапом (кнопки в панелі працюють як завжди)
+  const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+  const scale = el._flMode === 'scale';
+  let started = false, x0, y0, w0, h0, s0;
+  const begin = () => {
+    started = true;
+    const r = el.getBoundingClientRect();
+    s0 = el._flScale || 1;
+    // Закріпити поточну геометрію: ширину завжди (offsetWidth — без масштабу),
+    // висоту — лише коли тягнуть нижній край у режимі 'size'
+    _flApply(el, { x: r.left, y: r.top, w: scale ? null : el.offsetWidth, h: zone === 'rb' ? r.height : null, s: s0 });
+    const r2 = el.getBoundingClientRect();
+    x0 = r2.left; y0 = r2.top; w0 = r2.width; h0 = r2.height;
+    try { el.setPointerCapture(pid); } catch (_) {}
+    el.classList.add('fl-active');
+  };
   const mv = ev => {
     const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if (!started) { if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return; begin(); }
+    ev.preventDefault();
     if (zone === 'move') {
       el.style.left = Math.max(60 - w0, Math.min(x0 + dx, window.innerWidth - 60)) + 'px';
       el.style.top = Math.max(0, Math.min(y0 + dy, window.innerHeight - 40)) + 'px';
-    } else if (scale) {
-      // тягнемо по діагоналі — масштаб за більшим із зсувів
-      const k = Math.max((w0 + dx) / w0, (h0 + dy) / h0);
-      const maxK = Math.min((window.innerWidth - x0 - 4) / w0, (window.innerHeight - y0 - 4) / h0);
-      const s = Math.max(_FL_MIN_S, Math.min(_FL_MAX_S, s0 * Math.min(k, Math.max(maxK, _FL_MIN_S / s0))));
-      el._flScale = s;
-      el.style.transform = `scale(${s})`;
-    } else {
-      el.style.width = Math.max(200, Math.min(w0 + dx, window.innerWidth - x0 - 4)) + 'px';
+    } else if (zone === 'rb') {
       el.style.height = Math.max(100, Math.min(h0 + dy, window.innerHeight - y0 - 4)) + 'px';
       el.style.maxHeight = 'none'; el.style.overflow = 'auto';
+    } else if (scale) {
+      // бокові краї масштабують панель цілком; лівий — правий край стоїть на місці
+      const wNew = zone === 'rr' ? w0 + dx : w0 - dx;
+      const s = Math.max(_FL_MIN_S, Math.min(_FL_MAX_S, s0 * wNew / w0));
+      el._flScale = s;
+      el.style.transform = `scale(${s})`;
+      if (zone === 'rl') el.style.left = (x0 + w0 - w0 * s / s0) + 'px';
+    } else {
+      const wNew = Math.max(200, Math.min(zone === 'rr' ? w0 + dx : w0 - dx, window.innerWidth - 8));
+      el.style.width = wNew + 'px';
+      if (zone === 'rl') el.style.left = (x0 + w0 - wNew) + 'px';
     }
   };
   const up = () => {
     el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+    if (!started) return;
     el.classList.remove('fl-active');
+    _suppressNextClick('.fl');   // кнопка під пальцем після перетягування не натискається
     const rr = el.getBoundingClientRect();
     const st = _flLoad(el._flKey) || {};
     st.x = rr.left; st.y = rr.top;
     if (scale) { st.s = el._flScale || 1; delete st.h; delete st.w; }
     else {
       st.w = el.offsetWidth;
-      if (zone === 'resize' || st.h) st.h = rr.height;
+      if (zone === 'rb' || st.h) st.h = rr.height;
     }
     _flSave(el._flKey, st);
     _placeToasts();
   };
   el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
+// ПК: над боковим краєм — курсор зміни розміру (самого значка немає)
+function _flHover(e, el) {
+  if (e.buttons) return;
+  const z = _flZone(e, el);
+  el.style.cursor = (z === 'rl' || z === 'rr') ? 'ew-resize' : z === 'rb' ? 'ns-resize' : '';
+}
 // Викликати щоразу, як панель показали або перемалювали (повертає куточок і запам'ятоване місце)
 function _floatify(el, key, mode) {
   if (!el) return;
   el._flMode = mode || 'size';
   el.classList.add('fl');
-  if (!el.querySelector(':scope > .fl-grip')) {
-    const g = document.createElement('div');
-    g.className = 'fl-grip'; g.title = 'Изменить размер';
-    el.appendChild(g);
-  }
+  const g = el.querySelector(':scope > .fl-grip');
+  if (g) g.remove();
   if (!el._flKey) {
     el._flKey = key;
     el.addEventListener('pointerdown', e => _flDown(e, el));
+    el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') _flHover(e, el); });
     el.addEventListener('dblclick', e => { if (_flZone(e, el) === 'move') { _flReset(el); _placeToasts(); } });
   }
   const st = _flLoad(key);
@@ -8401,7 +8488,6 @@ function _ntBaseFor(snap) {
 function toggleNewTerrBtn() {
   if (newTerrVisible) { clearNewTerrLayers(); return; }
   if (!state.snapshots.length) { toast('Сначала добавьте моменты', 'warn'); return; }
-  _closeWidgetsExcept('newterr');
   drawNewTerrForCurrentSnap();
 }
 
@@ -8909,6 +8995,7 @@ function _lensify(box, o) {
     btns().forEach(b => { const r = b.getBoundingClientRect(); const d = Math.abs(x - (r.left + r.width / 2)); if (d < bd) { bd = d; best = b; } });
     return best;
   };
+  if (o.noDrag) { place(); return; }   // протяжку прибрано — лише плавна підсвітка
   box.addEventListener('pointerdown', e => {
     x0 = null;
     const b = e.target.closest(o.btnSel);
@@ -8959,22 +9046,12 @@ function _lensify(box, o) {
 function _navLensPlace() { const n = document.getElementById('mobNav'); if (n && n._lensPlace) n._lensPlace(); }
 function _lensInitAll() {
   _lensify(document.getElementById('mobNav'), {
-    btnSel: '.mob-nav-btn', activeSel: '.mob-nav-btn.active', clickSel: '#mobNav', live: () => true,
+    btnSel: '.mob-nav-btn', activeSel: '.mob-nav-btn.active', clickSel: '#mobNav', noDrag: true,
     pick: b => { const tab = b.id.replace('mobnav-', ''); if (tab !== mobActiveNav || (tab !== 'map' && !mobActiveSheet)) mobSwitchNav(tab); },
-  });
-  _lensify(document.getElementById('toolbar'), {
-    btnSel: '.tool-btn', activeSel: '.tool-btn.active', clickSel: '#toolbar', scale: '1.18, 1.18',
-    live: b => ['tool-select', 'tool-area', 'tool-marker', 'tool-label', 'tool-ruler'].includes(b.id),
   });
 }
 setTimeout(_lensInitAll, 0);
 window.addEventListener('load', () => { _lensInitAll(); _navLensPlace(); const t = document.getElementById('toolbar'); if (t && t._lensPlace) t._lensPlace(); });
-// Перемикачі в панелях (вкладки «Всё / Заливка / Обводка», картка малювання) малюються
-// заново щоразу — лінзу їм вішаємо при першому дотику
-document.addEventListener('pointerdown', e => {
-  const seg = e.target.closest && e.target.closest('.pt-seg, .dr-seg');
-  if (seg && !seg._lens) _lensify(seg, { btnSel: 'button', activeSel: 'button.on', clickSel: '.pt-seg, .dr-seg', ghost: true });
-}, true);
 
 // Шторки на телефоні: смужку зверху (або заголовок) можна тягнути — вниз закрити
 // (з розгорнутої — повернути звичайну висоту), вгору — розгорнути майже на весь екран
