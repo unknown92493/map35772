@@ -558,8 +558,10 @@
   ═══════════════════════════════════════════════ */
   @media (max-width: 768px) {
     html, body { overflow: hidden; touch-action: manipulation; overscroll-behavior: none; }
-    /* Сторінка стоїть на місці: iPhone не дає її зсунути чи прокрутити */
-    html, body { position: fixed; inset: 0; width: 100%; height: 100%; }
+    /* Сторінка стоїть на місці: iPhone не дає її зсунути чи прокрутити. body не
+       фіксований і без тла: інакше Safari заливав зони під своїми панелями його
+       чорним (смуги зверху й знизу); на весь екран стоїть .app */
+    html, body { width: 100%; height: 100%; background: transparent !important; }
     /* iOS сам збільшує сторінку, коли торкаєшся поля з шрифтом менше 16px
        (дата, назва, пошук), і вона лишається збільшеною та «їздить» */
     input, select, textarea { font-size: 16px !important; }
@@ -572,13 +574,13 @@
       grid-template-rows: minmax(0, 1fr);
       /* minmax(0,…): інакше довгий рядок інструментів розтягує колонку ширше екрана */
       grid-template-columns: minmax(0, 1fr);
-      height: 100dvh;
+      position: fixed; left: 0; right: 0; top: 0; height: 100lvh;
     }
 
     .header {
       position: fixed;
       /* по боках — окремі кнопки ↩ ↪ і ⛏️ ⋯ (по дві 44px + відступи) */
-      top: calc(6px + env(safe-area-inset-top, 0px)); left: 106px; right: 106px;
+      top: calc(6px + env(safe-area-inset-top, 0px)); left: 106px; right: 60px;
       min-width: 0;
       padding: 3px; gap: 0;
       background: rgba(17,19,24,0.94); border: 1px solid var(--border2); border-radius: var(--r2);
@@ -2047,6 +2049,9 @@
   .ac-btns { display: flex; gap: 8px; }
   .ac-btns .btn { flex: 1; justify-content: center; padding: 12px; font-size: 14px; }
   .ac-btns .ac-ok { background: #ff453a; border-color: #ff453a; color: #fff; font-weight: 700; }
+  .ac-btns .ac-pri { background: #fff; border-color: #fff; color: #000; font-weight: 700; }
+  .ac-btns.col { flex-direction: column; }
+  .ac-input { width: 100%; box-sizing: border-box; margin: -6px 0 16px; }
 
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
@@ -2066,10 +2071,10 @@
     <div class="header-center" style="position:relative;">
       <div class="header-toolbar" id="toolbar">
         <button class="tool-btn active" id="tool-select" onclick="toolClick('select')" title="Выбор">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M6 3.5 18.5 12l-5.6 1.2 3.1 6.3-2.4 1.1-3-6.4L6 18.4z"/></svg><span class="tool-tooltip">Выбор / Перемещение</span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-7a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11.5v-5a1.5 1.5 0 0 1 3 0v6"/><path d="M17 10a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-1.2a6 6 0 0 1-4.6-2.2l-3.3-4a1.5 1.5 0 0 1 2.2-2L8 15"/></svg><span class="tool-tooltip">Выбор / Перемещение</span>
         </button>
         <button class="tool-btn" id="tool-area" onclick="toggleAreaTool()" title="Полигон: новый или добавить/вырезать кусок выбранного">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.5l8 5.8-3 10.2H7L4 9.3z"/></svg><span class="tool-tooltip">Полигон: новый, или выберите полигон → обведите → + добавить / − вырезать</span>
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="8" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="8" cy="19" r="2"/><path d="M6.97 7.67 15.03 6.33M17.36 7.97l1.28 7.06M17.03 17.36 9.97 18.64M7.47 17.07 5.53 9.93"/></svg><span class="tool-tooltip">Полигон: новый, или выберите полигон → обведите → + добавить / − вырезать</span>
         </button>
         <button class="tool-btn" id="tool-merge" onclick="toggleMergeMode()" title="Объединить полигоны">
           <svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span class="tool-tooltip">Объединить полигоны</span>
@@ -3153,7 +3158,7 @@ function openBasemapModal() {
         за минуту: <a href="https://carto.com/basemaps/apikey" target="_blank" rel="noopener"
         style="color:var(--accent);">carto.com/basemaps/apikey</a>
         <button class="btn" style="margin-top:6px;"
-          onclick="const k=prompt('Ключ CARTO:'); if (k) setCartoKey(k);">Вставить ключ</button>
+          onclick="appPrompt('Ключ CARTO:', '').then(k => { if (k) setCartoKey(k); })">Вставить ключ</button>
       </div>`}
       <div class="modal-footer"><button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button></div>
     </div>`;
@@ -3297,8 +3302,8 @@ function addSnapshot() {
   toast('Момент добавлен: ' + formatDate(dateVal), 'success');
 }
 
-function deleteSnapshot(id) {
-  if (!confirm('Удалить этот момент и все его элементы?')) return;
+async function deleteSnapshot(id) {
+  if (!(await appConfirm('Удалить этот момент и все его элементы?\nОтменить можно кнопкой ↩.', 'Удалить'))) return;
   pushHistory();
   state.snapshots = state.snapshots.filter(s => s.id !== id);
   if (!state.snapshots.length) _emptyByUser = true;   // порожньою карту зробив сам користувач
@@ -3479,7 +3484,7 @@ function refreshSnapSelUI() {
   });
 }
 
-function deleteSelectedSnapshots() {
+async function deleteSelectedSnapshots() {
   const ids = state.snapshots.filter(s => snapSel.has(s.id)).map(s => s.id);
   const n = ids.length;
   if (!n) { toast('Ничего не выбрано', 'warn'); return; }
@@ -3488,7 +3493,7 @@ function deleteSelectedSnapshots() {
   const msg = allGone
     ? `Удалить ВСЕ ${n} ${snapWord(n)} хронологии (${elTotal} эл.)?`
     : `Удалить ${n} ${snapWord(n)} и все их элементы (${elTotal} эл.)?`;
-  if (!confirm(msg + '\n\nОтменить можно кнопкой ↩ (Ctrl+Z).')) return;
+  if (!(await appConfirm(msg + '\nОтменить можно кнопкой ↩ (Ctrl+Z).', 'Удалить'))) return;
   pushHistory();
   const curGone = snapSel.has(state.currentSnapId);
   state.snapshots = state.snapshots.filter(s => !snapSel.has(s.id));
@@ -3600,13 +3605,30 @@ function isLastSnapshot() {
 }
 // Повертає true, якщо можна редагувати. Для НЕ останнього моменту запитує
 // підтвердження (один раз, поки не перемкнути момент).
+// Правка не останнього моменту: своє вікно — «К последнему моменту» (перейти туди),
+// «Править этот» (дозволити правки цього моменту; дію треба повторити) або «Отмена».
+// Вікно не блокує код, тож поточна дія не виконується (повертаємо false).
+let _guardOpen = false;
 function guardEdit() {
   if (isLastSnapshot()) return true;
   if (_editConfirmedSnapId === state.currentSnapId) return true;
-  const snap = getCurrentSnap();
-  const ok = confirm(`Это НЕ последний момент${snap ? ' (' + formatDate(snap.date) + ')' : ''}.\n\nВы точно хотите редактировать именно его? Изменения коснутся только этого момента.`);
-  if (ok) _editConfirmedSnapId = state.currentSnapId;
-  return ok;
+  if (_guardOpen) return false;
+  _guardOpen = true;
+  const snap = getCurrentSnap(), sid = state.currentSnapId;
+  appDialog(`Это не последний момент${snap ? ' (' + formatDate(snap.date) + snapSeqText(snap) + ')' : ''}.\nИзменения коснутся только его.`, [
+    { key: 'last', label: 'К последнему моменту', cls: 'ac-pri' },
+    { key: 'edit', label: 'Править этот' },
+    { key: '0', label: 'Отмена' },
+  ]).then(k => {
+    _guardOpen = false;
+    if (k === 'last') {
+      const last = state.snapshots[state.snapshots.length - 1];
+      if (last && last.id !== state.currentSnapId) selectSnapshot(last.id);
+    } else if (k === 'edit' && state.currentSnapId === sid) {
+      _editConfirmedSnapId = sid;
+    }
+  });
+  return false;
 }
 
 // Кілька моментів можуть мати ту саму дату — тоді самої дати недостатньо, щоб
@@ -4444,8 +4466,7 @@ function addElementToMap(el, snapColor) {
     layer.on('dblclick', function(ev) {
       L.DomEvent.stopPropagation(ev);
       const cur = el.name || '';
-      const nv = prompt('Изменить текст:', cur);
-      if (nv !== null) updateElProp(el.id, 'name', nv);
+      appPrompt('Изменить текст:', cur).then(nv => { if (nv !== null) updateElProp(el.id, 'name', nv); });
     });
   }
   
@@ -5635,11 +5656,11 @@ function deleteSelected() {
   toast('Элемент удалён'); // інформаційне — приглушено
 }
 
-function clearCurrentSnap() {
+async function clearCurrentSnap() {
   const snap = getCurrentSnap();
   if (!snap || !snap.elements.length) return;
   const n = snap.elements.length;
-  if (!confirm(`Убрать все ${n} ${pluralUk(n, 'элемент', 'элемента', 'элементов')} из момента ${formatDate(snap.date)}?\nСам момент останется. Отменить можно кнопкой ↩.`)) return;
+  if (!(await appConfirm(`Убрать все ${n} ${pluralUk(n, 'элемент', 'элемента', 'элементов')} из момента ${formatDate(snap.date)}?\nСам момент останется. Отменить можно кнопкой ↩.`, 'Убрать'))) return;
   pushHistory();
   // Прибираємо лише шари елементів моменту: у mapLayers лежать і глобальні межі,
   // раніше тут обнулявся весь реєстр, і межі лишались на карті «сиротами»
@@ -7549,23 +7570,42 @@ function _deleteMapNow(mapId) {
   if (activeMapId === mapId) _unloadMap();
 }
 
-// Вікно підтвердження в стилі сайту. Повертає Promise<true|false>.
-function appConfirm(msg, okText) {
+// Вікна в стилі сайту замість системних confirm / prompt (системні на iPhone
+// Safari міг заблокувати — тоді вони мовчки відповідали «ні»).
+// appDialog(текст, [{key, label, cls}], {input}) → Promise<key | null>; тап повз — null.
+function appDialog(msg, buttons, opts = {}) {
   return new Promise(resolve => {
     const ov = document.createElement('div');
     ov.className = 'modal-overlay app-confirm';
-    ov.innerHTML = `<div class="modal ac-box"><div class="ac-msg"></div>
-      <div class="ac-btns"><button class="btn" data-a="0">Отмена</button><button class="btn ac-ok" data-a="1"></button></div></div>`;
+    ov.innerHTML = `<div class="modal ac-box"><div class="ac-msg"></div>${opts.input ? '<input class="form-input ac-input" type="text">' : ''}
+      <div class="ac-btns${buttons.length > 2 ? ' col' : ''}"></div></div>`;
     ov.querySelector('.ac-msg').textContent = msg;
-    ov.querySelector('.ac-ok').textContent = okText || 'OK';
+    const inp = ov.querySelector('.ac-input');
+    if (inp) inp.value = opts.value || '';
+    const box = ov.querySelector('.ac-btns');
+    buttons.forEach(b => {
+      const el = document.createElement('button');
+      el.className = 'btn' + (b.cls ? ' ' + b.cls : '');
+      el.dataset.a = b.key;
+      el.textContent = b.label;
+      box.appendChild(el);
+    });
+    // з полем вводу результат — сам текст (або null), інакше — ключ кнопки
+    const done = key => { ov.remove(); resolve(inp ? (key === '1' ? inp.value : null) : key); };
     ov.addEventListener('click', e => {
       const b = e.target.closest('[data-a]');
-      if (!b && e.target !== ov) return;
-      ov.remove();
-      resolve(!!(b && b.dataset.a === '1'));
+      if (b) done(b.dataset.a); else if (e.target === ov) done(null);
     });
+    if (inp) inp.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'NumpadEnter') done('1'); });
     document.body.appendChild(ov);
+    if (inp) { inp.focus(); inp.select(); }
   });
+}
+function appConfirm(msg, okText) {
+  return appDialog(msg, [{ key: '0', label: 'Отмена' }, { key: '1', label: okText || 'OK', cls: 'ac-ok' }]).then(k => k === '1');
+}
+function appPrompt(msg, value) {
+  return appDialog(msg, [{ key: '0', label: 'Отмена' }, { key: '1', label: 'Готово', cls: 'ac-pri' }], { input: true, value });
 }
 
 // ── Вибір кількох карт: «Выбрать» → тап по картках → «Удалить» ──
