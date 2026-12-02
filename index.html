@@ -2059,6 +2059,15 @@
   .ac-btns.col { flex-direction: column; }
   .ac-input { width: 100%; box-sizing: border-box; margin: -6px 0 16px; }
 
+  /* Веб-застосунок з домашнього екрана: сторінка на весь екран (див. скрипт на початку body).
+     transform на body — щоб і фіксовані панелі (нижня навігація, шторки) рахувались від
+     повної висоти, а не від укороченої */
+  html.standalone { --sa-gap: 0px; }
+  @media (max-width: 768px) {
+    html.standalone body { height: calc(100% + var(--sa-gap)) !important; bottom: auto !important; transform: translateZ(0); }
+    html.standalone .app { height: 100% !important; }
+  }
+
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
     body.sheet-open .draft-bar, body.sheet-open .ruler-total-bar, body.sheet-open #ntSummaryWidget { visibility: hidden !important; }
@@ -2066,6 +2075,26 @@
 </style>
 </head>
 <body>
+<script>
+// Запуск з іконки на домашньому екрані iPhone (веб-застосунок). Там iOS рахує висоту
+// сторінки без рядка з годинником — знизу лишалась чорна смуга такої ж висоти.
+// Міряємо, скільки бракує (екран мінус висота вікна), і добудовуємо сторінку донизу.
+(function () {
+  var sa = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!sa) return;
+  var root = document.documentElement;
+  root.classList.add('standalone');
+  function fit() {
+    var portrait = window.innerHeight >= window.innerWidth;
+    var full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+    var gap = Math.round(full - window.innerHeight);
+    root.style.setProperty('--sa-gap', (gap > 0 && gap < 120 ? gap : 0) + 'px');
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+})();
+</script>
 
 <!-- Календар моментів (клік по даті внизу) -->
 <div class="snap-cal" id="snapCal" style="display:none;"></div>
