@@ -3,6 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<!-- З іконки на домашньому екрані iPhone: без панелей Safari, карта й під статус-баром -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MapChrono">
 <title>MapChrono — твоя карта сквозь время</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -558,10 +563,11 @@
   ═══════════════════════════════════════════════ */
   @media (max-width: 768px) {
     html, body { overflow: hidden; touch-action: manipulation; overscroll-behavior: none; }
-    /* Сторінка стоїть на місці: iPhone не дає її зсунути чи прокрутити. body не
-       фіксований і без тла: інакше Safari заливав зони під своїми панелями його
-       чорним (смуги зверху й знизу); на весь екран стоїть .app */
-    html, body { width: 100%; height: 100%; background: transparent !important; }
+    /* Сторінка стоїть на місці: iPhone не дає її зсунути чи прокрутити.
+       (Спроба прибрати чорні смуги Safari прозорим body — 02.12.2026 — дала білі
+       смуги й зсунула нижні кнопки: ці зони Safari малює кольором тла сторінки,
+       карту туди не пустити. Повернуто як було.) */
+    html, body { position: fixed; inset: 0; width: 100%; height: 100%; }
     /* iOS сам збільшує сторінку, коли торкаєшся поля з шрифтом менше 16px
        (дата, назва, пошук), і вона лишається збільшеною та «їздить» */
     input, select, textarea { font-size: 16px !important; }
@@ -574,7 +580,7 @@
       grid-template-rows: minmax(0, 1fr);
       /* minmax(0,…): інакше довгий рядок інструментів розтягує колонку ширше екрана */
       grid-template-columns: minmax(0, 1fr);
-      position: fixed; left: 0; right: 0; top: 0; height: 100lvh;
+      height: 100dvh;
     }
 
     .header {
