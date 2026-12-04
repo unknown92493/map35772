@@ -3227,7 +3227,13 @@ function setBasemap(key, save) {
     if (save !== false) localStorage.setItem('mapchrono_basemap', key);
     _loadGoogle().then(() => {
       if (tok !== _bmTok) return;   // поки вантажилось, вибрали іншу підкладку
-      _baseTileLayer = L.gridLayer.googleMutant({ type: bm.google, styles: bm.styles || [], maxZoom: 21, zIndex: 1 }).addTo(map);
+      // updateWhenZooming:false — не тягнути проміжні тайли під час самого зуму;
+      // keepBuffer — тримати запас тайлів довкола екрана
+      const gl = L.gridLayer.googleMutant({ type: bm.google, styles: bm.styles || [], maxZoom: 21, zIndex: 1, updateWhenZooming: false, keepBuffer: 4 });
+      // Плагін пам'ятає лише 100 останніх картинок (у гібрида — по 2 на тайл), це ~1 екран
+      // телефона: після кожного зуму все качалося знову. Даємо пам'ять на кілька рівнів зуму.
+      try { if (gl._lru && gl._lru.constructor) gl._lru = new gl._lru.constructor(2000); } catch (e) {}
+      _baseTileLayer = gl.addTo(map);
     }).catch(e => { if (tok === _bmTok) toast('Карты Google не загрузились: ' + e.message, 'err'); });
     return;
   }
@@ -11358,5 +11364,835 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
 
 
 </script>
+<!-- ═══════════════════════════════════════════════
+     ОФОРМЛЕННЯ «ЯК У MY MAPS» (прототип, лише телефон)
+     Розташування як у Google My Maps: зверху пошук і ряд інструментів,
+     під ними «Обозначения» → бічна панель з мапою, моментом і списком об'єктів;
+     тап по об'єкту → картка над ним (назва, опис, площа/периметр, стиль, правка).
+     Логіка — та сама, що в mapchrono.html: цей блок лише викликає її функції.
+     ═══════════════════════════════════════════════ -->
+<style id="mmSkinCss">
+  html.mm .header, html.mm .mob-float, html.mm #mobNav, html.mm .hist-pill { display: none !important; }
+  html.mm .map-bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important; }
+  html.mm .mob-sheet { bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important; }
+  html.mm .draft-bar { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important; }
+  html.mm .leaflet-top { top: calc(150px + env(safe-area-inset-top, 0px)) !important; }
+
+  .mm-glass {
+    background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-drop);
+  }
+  #mmTop { position: fixed; z-index: 820; left: 12px; right: 12px; top: calc(10px + env(safe-area-inset-top, 0px));
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+  #mmTop > * { pointer-events: auto; }
+  .mm-searchrow { display: flex; gap: 8px; width: 100%; align-items: center; }
+  .mm-search { flex: 1; min-width: 0; display: flex; align-items: center; height: 46px; border-radius: 23px; padding: 0 6px 0 16px; }
+  .mm-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text);
+    font: 500 16px var(--font-head); }
+  .mm-search input::placeholder { color: var(--text3); }
+  .mm-search button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #fff; color: #000;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+  .mm-avatar { width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--text); cursor: pointer; padding: 0; }
+  .mm-tools { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .mm-grp { display: flex; border-radius: 16px; padding: 3px; gap: 2px; }
+  .mm-grp button { width: 38px; height: 38px; border-radius: 13px; border: 0; background: transparent; color: var(--text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 0.15s, color 0.15s; }
+  .mm-grp button:disabled { opacity: 0.32; }
+  .mm-grp button.on { background: #fff; color: #000; }
+  .mm-grp .ico { width: 20px; height: 20px; }
+  .mm-legend { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 19px;
+    color: var(--text); font: 600 13px var(--font-head); letter-spacing: 0.04em; cursor: pointer; }
+  .mm-legend .ico { width: 18px; height: 18px; }
+
+  /* Меню «фігура» під кнопкою — як «Добавить линию/фигуру» */
+  #mmShapeMenu { position: fixed; z-index: 900; min-width: 230px; border-radius: 18px; padding: 6px; display: none; }
+  #mmShapeMenu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 12px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--text); font: 500 15px var(--font-head); text-align: left; cursor: pointer; }
+  #mmShapeMenu button:active { background: rgba(255,255,255,0.08); }
+  #mmShapeMenu .ico { width: 20px; height: 20px; color: var(--text2); }
+
+  /* Бічна панель («Обозначения») */
+  #mmScrim { position: fixed; inset: 0; z-index: 940; background: rgba(0,0,0,0.35); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+  #mmDrawer { position: fixed; z-index: 950; top: 0; bottom: 0; left: 0; width: min(84vw, 360px);
+    border-radius: 0 26px 26px 0; transform: translateX(-104%); transition: transform 0.3s cubic-bezier(0.32,0.72,0,1);
+    display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+  html.mm-open #mmScrim { opacity: 1; pointer-events: auto; }
+  html.mm-open #mmDrawer { transform: none; }
+  .mmd-head { display: flex; align-items: flex-start; gap: 8px; padding: 18px 12px 6px 20px; }
+  .mmd-title { flex: 1; min-width: 0; font: 700 20px var(--font-head); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+  .mmd-icon { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--text2);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; }
+  .mmd-icon .ico { width: 19px; height: 19px; }
+  .mmd-sub { padding: 0 20px 12px; font-size: 13px; color: var(--text3); }
+  .mmd-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 12px; margin: 0 8px; border-radius: 18px; background: rgba(255,255,255,0.05); }
+  .mmd-actions button { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border: 0; border-radius: 12px; background: transparent;
+    color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
+  .mmd-actions button:active { background: rgba(255,255,255,0.08); }
+  .mmd-actions .ico { width: 18px; height: 18px; color: var(--text2); }
+  .mmd-moment { display: flex; align-items: center; gap: 4px; margin: 14px 12px 4px; padding: 6px; border-radius: 18px; background: rgba(255,255,255,0.06); }
+  .mmd-moment .mmd-date { flex: 1; text-align: center; cursor: pointer; }
+  .mmd-date b { display: block; font: 700 15px var(--font-head); color: var(--text); }
+  .mmd-date span { font-size: 12px; color: var(--text3); }
+  .mmd-layer { display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px 20px; }
+  .mmd-layer b { flex: 1; font: 600 15px var(--font-head); color: var(--text); }
+  .mmd-layer span { font-size: 12px; color: var(--text3); }
+  .mmd-list { flex: 1; overflow-y: auto; padding: 2px 8px 24px; -webkit-overflow-scrolling: touch; }
+  .mmd-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; cursor: pointer; }
+  .mmd-item:active, .mmd-item.on { background: rgba(255,255,255,0.08); }
+  .mmd-item .nm { flex: 1; min-width: 0; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mmd-item .tp { width: 26px; height: 26px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .mmd-empty { padding: 20px; color: var(--text3); font-size: 14px; text-align: center; }
+
+  /* Картка об'єкта над ним (як у My Maps) */
+  .leaflet-popup.mm-pop .leaflet-popup-content-wrapper { background: rgba(28,28,30,0.94); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-drop); border-radius: 22px; color: var(--text); padding: 0; }
+  .leaflet-popup.mm-pop .leaflet-popup-tip { background: rgba(28,28,30,0.94); border: 1px solid var(--glass-edge); box-shadow: none; }
+  .leaflet-popup.mm-pop .leaflet-popup-content { margin: 0; width: auto !important; min-width: 250px; max-width: min(320px, 82vw); }
+  .mmc { padding: 16px 16px 12px; }
+  .mmc-title { font: 700 17px var(--font-head); color: var(--text); word-break: break-word; }
+  .mmc-title.empty { color: var(--text3); font-weight: 500; }
+  .mmc-notes { margin-top: 6px; font-size: 14px; color: var(--text2); line-height: 1.4; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
+  .mmc-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .mmc-stats { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--text3); }
+  .mmc-stats span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .mmc-stats .ico { width: 14px; height: 14px; }
+  .mmc-acts { display: flex; gap: 4px; flex-shrink: 0; }
+  .mmc-acts button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255,255,255,0.08); color: var(--text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .mmc-acts button.danger { color: #ff6961; }
+  .mmc-acts .ico { width: 18px; height: 18px; }
+  .mmc input, .mmc textarea { width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px; color: var(--text); font: 500 16px var(--font-head); padding: 10px 12px; outline: none; }
+  .mmc textarea { margin-top: 8px; height: 84px; resize: none; font-weight: 400; font-size: 15px; }
+  .mmc-btns { display: flex; gap: 8px; margin-top: 12px; }
+  .mmc-btns button { flex: 1; height: 42px; border-radius: 14px; border: 0; font: 600 15px var(--font-head); cursor: pointer;
+    background: rgba(255,255,255,0.1); color: var(--text); }
+  .mmc-btns button.pri { background: #fff; color: #000; }
+  .mmc-style-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font: 600 13px var(--font-head); color: var(--text2); }
+  #mmStyle { position: fixed; z-index: 960; left: 50%; transform: translateX(-50%) translateY(8px); width: min(340px, calc(100vw - 24px));
+    top: calc(170px + env(safe-area-inset-top, 0px)); border-radius: 20px; padding: 14px 16px 12px; opacity: 0; pointer-events: none;
+    transition: opacity 0.15s, transform 0.15s; box-sizing: border-box; }
+  #mmStyle.show { opacity: 1; pointer-events: auto; transform: translateX(-50%); }
+  #mmStyle .color-row { display: grid !important; grid-template-columns: repeat(10, 1fr); gap: 5px; max-height: 150px; overflow-y: auto; }
+  #mmStyle .color-swatch { width: auto !important; height: auto !important; aspect-ratio: 1; border-radius: 6px !important; transform: none !important; }
+  #mmStyle .color-swatch.selected { outline: 2px solid var(--text); outline-offset: 1px; }
+  #mmStyle .color-swatch.color-add { display: flex; align-items: center; justify-content: center; font-size: 13px; position: relative; }
+  #mmStyle .mmc-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--text2); }
+  #mmStyle input[type=range] { width: 100%; }
+  #mmStyle .mmc-more { display: block; width: 100%; margin-top: 12px; height: 38px; border-radius: 12px; border: 0; background: #f1f3f4; color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
+  /* Палітра в картці — дрібна, як у My Maps; зайве гортається всередині, картка не росте */
+  .mmc .color-row { gap: 4px; max-height: 118px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .mmc .color-swatch { width: 25px !important; height: 25px !important; min-width: 0 !important; border-radius: 7px !important; flex: 0 0 auto; }
+  .mmc .color-swatch.custom-add, .mmc .color-swatch[title*="свой"] { font-size: 14px; }
+  .mmc-lbl { margin: 10px 0 2px !important; }
+  .mmc-more { margin-top: 10px !important; height: 36px !important; }
+  .mmc-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--text2); }
+  .mmc input[type=range] { width: 100%; padding: 0; background: var(--surface2); border: 0; height: 4px; }
+  .mmc-more { display: block; width: 100%; margin-top: 12px; height: 38px; border-radius: 12px; border: 0; background: rgba(255,255,255,0.08);
+    color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
+  .mmc-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-height: 190px; overflow: auto; }
+  .mmc-icons div { height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); cursor: pointer; }
+  .mmc-icons div.on { outline: 2px solid #fff; }
+  html.mm .mmc-icons div.on { outline-color: #1a73e8; }
+  /* ══ СВІТЛА ТЕМА, як у My Maps: білі панелі, легкі тіні, синій акцент, без скла ══ */
+  html.mm {
+    --text: #202124; --text2: #5f6368; --text3: #80868b;
+    --border: rgba(0,0,0,0.10); --border2: rgba(0,0,0,0.14);
+    --surface: #f1f3f4; --surface2: #e8eaed;
+    --accent: #1a73e8; --bg: #ffffff; --bg2: #ffffff; --bg3: #f8f9fa;
+    --glass: #ffffff; --glass-strong: #ffffff; --glass-edge: rgba(0,0,0,0.08);
+    --glass-blur: none; --glass-shine: 0 0 0 0 transparent;
+    --glass-drop: 0 1px 3px rgba(60,64,67,0.25), 0 4px 14px rgba(60,64,67,0.14);
+  }
+  html.mm body { background: #f1f3f4; }
+  html.mm .header, html.mm .toolbar-float, html.mm .hist-pill, html.mm .copy-pill, html.mm .nav-pill, html.mm .map-snap-badge,
+  html.mm .dock-open, html.mm .mob-sheet, html.mm .file-menu, html.mm .snap-cal, html.mm .modal, html.mm .draft-bar,
+  html.mm .newterr-panel, html.mm .boundary-search-panel, html.mm .toast, html.mm .nt-chart-modal, html.mm #ntSummaryWidget,
+  html.mm .map-coords, html.mm #fileMenu, html.mm #mhMenu, html.mm .mm-glass, html.mm .ruler-total-bar, html.mm .dr-list-pop {
+    background: #ffffff !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    border: 1px solid rgba(0,0,0,0.06) !important; box-shadow: var(--glass-drop) !important; color: var(--text);
+  }
+  html.mm .modal-overlay { background: rgba(32,33,36,0.32) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html.mm .toast.err { color: #c5221f; }
+  /* дрібні підкладки, що були «білим по темному» */
+  html.mm .eh-btn, html.mm .pt-seg, html.mm .pt-chips button, html.mm .area-row, html.mm .ssb-field, html.mm .ssb-chip, html.mm .ssb-pill,
+  html.mm .cp-quick, html.mm .mmc-acts button, html.mm .mmd-actions, html.mm .mmd-moment, html.mm .mmc input, html.mm .mmc textarea,
+  html.mm .mmc-btns button, html.mm .mmc-more, html.mm .mmc-icons div, html.mm .snap-sel-toggle, html.mm .num-box,
+  html.mm .form-group input[type=number], html.mm .form-input, html.mm .date-input, html.mm .dr-icon, html.mm .dr-seg,
+  html.mm .dr-target, html.mm .snap-nav-btn, html.mm .tool-btn, html.mm .btn {
+    background-color: #f1f3f4 !important; border-color: rgba(0,0,0,0.08) !important; color: var(--text);
+  }
+  html.mm .mmd-item:active, html.mm .mmd-item.on, html.mm #mmShapeMenu button:active { background: #e8f0fe; }
+  /* увімкнене / головне — синє */
+  html.mm .mm-grp button.on, html.mm .pt-seg button.on { background: #e8f0fe !important; color: #1a73e8 !important; box-shadow: none !important; }
+  html.mm .tool-btn.active, html.mm .btn.primary, html.mm .ac-btns .ac-pri, html.mm .mmc-btns button.pri, html.mm .ssb-go,
+  html.mm .snap-sel-toggle.on, html.mm .mm-search button {
+    background: #1a73e8 !important; border-color: #1a73e8 !important; color: #fff !important; box-shadow: none !important;
+  }
+  html.mm .ac-btns .ac-ok, html.mm .ssb-del:not(:disabled) { background: #d93025 !important; border-color: #d93025 !important; color: #fff !important; }
+  html.mm .ios-sw { background: #dadce0; }
+  html.mm .ios-sw.on { background: #1a73e8; }
+  html.mm .ios-sw.on i { background: #fff; }
+  html.mm .snap-badge-date .snap-seq { background: #1a73e8; color: #fff; }
+  html.mm .snap-seq { background: #e8f0fe; color: #1a73e8; }
+  html.mm .color-swatch.selected { outline: 2px solid #202124; }
+  html.mm .pt-chips button.on, html.mm .ssb-pill.on, html.mm .cp-quick.picked { background: #e8f0fe !important; border-color: #1a73e8 !important; color: #1a73e8 !important; }
+  html.mm .mob-sheet-handle { background: #dadce0; }
+  html.mm input[type=range] { background: #dadce0; }
+  html.mm input[type=range]::-webkit-slider-thumb { background: #1a73e8; border-color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+  html.mm .leaflet-popup.mm-pop .leaflet-popup-content-wrapper, html.mm .leaflet-popup.mm-pop .leaflet-popup-tip {
+    background: #fff !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    border: 0 !important; box-shadow: 0 2px 10px rgba(60,64,67,0.3) !important; }
+  html.mm .mmc-acts button.danger { color: #d93025; }
+  html.mm #mmScrim { background: rgba(32,33,36,0.4); }
+  html.mm #mmDrawer { border-radius: 0 22px 22px 0; }
+  html.mm .mm-search { border-radius: 24px; }
+
+  /* Список карт — як у My Maps: світло-сіре тло, білі картки в одну колонку, кругла «+» */
+  html.mm .maps-home { background: #f1f3f4 !important; }
+  html.mm .mh-top { background: #fff !important; border-bottom: 1px solid rgba(0,0,0,0.08) !important;
+    box-shadow: 0 1px 3px rgba(60,64,67,0.15); -webkit-backdrop-filter: none; backdrop-filter: none;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px)) !important; }
+  html.mm .mh-title { display: block !important; border: 0; padding: 0 4px; font: 500 20px var(--font-head); color: #202124; flex: 1 1 auto; }
+  html.mm .mh-spacer { display: none; }
+  html.mm .mh-search, html.mm .mh-sort { background: #f1f3f4 !important; border: 0 !important; color: #202124 !important; }
+  html.mm .mh-grid { grid-template-columns: 1fr !important; max-width: 420px; margin: 0 auto; gap: 16px !important; }
+  html.mm .mh-card { background: #fff !important; border: 0 !important; border-radius: 16px !important; overflow: hidden;
+    box-shadow: 0 1px 3px rgba(60,64,67,0.25), 0 4px 12px rgba(60,64,67,0.10) !important; }
+  html.mm .mh-thumb { background: #e8eaed !important; border-bottom: 0 !important; }
+  html.mm .mh-thumb-empty { color: #80868b; }
+  html.mm .mh-name { font-size: 16px !important; font-weight: 500 !important; color: #202124 !important; }
+  html.mm .mh-meta { font-size: 13px !important; color: #5f6368 !important; }
+  html.mm .mh-info { padding: 12px 10px 14px 16px !important; }
+  html.mm .mh-new { display: none !important; }
+  html.mm .mh-card.picked { outline-color: #1a73e8 !important; }
+  html.mm .mh-card.picked .mh-check { background: #1a73e8; border-color: #1a73e8; }
+  html.mm .mh-card.picked .mh-check::after { border-color: #fff; }
+  html.mm .mh-selbar { background: #fff !important; border: 0 !important; box-shadow: 0 2px 12px rgba(60,64,67,0.3) !important; }
+  .mm-fab { display: none; }
+  html.mm .mm-fab { display: flex; position: fixed; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 5002;
+    width: 58px; height: 58px; border-radius: 50%; border: 0; background: #e53935; color: #fff; cursor: pointer;
+    align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(0,0,0,0.3); }
+  html.mm .mm-fab .ico { width: 26px; height: 26px; stroke-width: 2.4; }
+  html.mm .maps-home.sel .mm-fab { display: none; }
+
+  /* 1. Віджети (нові території, пошук, лінійка) — під верхньою панеллю, а не за нею */
+  html.mm .app #ntSummaryWidget, html.mm .map-wrap .ruler-total-bar { top: calc(166px + env(safe-area-inset-top, 0px)) !important; }
+  html.mm .boundary-search-panel { top: calc(166px + env(safe-area-inset-top, 0px)) !important; }
+
+  /* 2. Меню ⋮ — лише налаштування: дизайн карти, блокування, обрізка; без підписів */
+  html.mm #fileMenu > .file-menu-sep,
+  html.mm #fileMenu > .file-menu-item:not(.mob-only):not(#fmTrimItem) { display: none !important; }
+  html.mm #fileMenu small { display: none !important; }
+  html.mm #fileMenu .file-menu-item { padding-top: 12px; padding-bottom: 12px; }
+
+  /* 3. Хрестик у картці */
+  .mmc-head { display: flex; align-items: flex-start; gap: 8px; }
+  .mmc-head .mmc-title { flex: 1; min-width: 0; padding-top: 4px; }
+  .mmc-x { width: 32px; height: 32px; margin: -2px -4px 0 0; border-radius: 50%; border: 0; background: transparent; color: var(--text2);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex-shrink: 0; }
+  .mmc-x .ico { width: 18px; height: 18px; }
+  html.mm .mmc-x:active { background: #f1f3f4; }
+
+  /* 4. Вікна — по центру, з анімацією появи; у стилі Google */
+  @keyframes mmFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes mmPop { from { opacity: 0; transform: scale(0.94) translateY(8px); } to { opacity: 1; transform: none; } }
+  html.mm .modal-overlay { align-items: center !important; justify-content: center !important; animation: mmFade 0.18s ease; }
+  html.mm .modal-overlay .modal { position: relative !important; left: auto !important; right: auto !important; bottom: auto !important;
+    width: min(380px, calc(100vw - 32px)) !important; max-width: none !important; border-radius: 26px !important; padding: 22px 22px 18px !important;
+    animation: mmPop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  html.mm .modal-title { color: #202124 !important; font: 500 20px var(--font-head) !important; margin-bottom: 18px !important; }
+  html.mm .modal .form-label { color: #5f6368; letter-spacing: 0.02em; }
+  html.mm .modal-footer { justify-content: flex-end !important; gap: 8px; margin-top: 18px; }
+  html.mm .modal-footer .btn:not(.primary) { background: transparent !important; border-color: transparent !important; color: #1a73e8 !important; font-weight: 600; }
+  html.mm .modal-footer .btn { border-radius: 20px !important; padding: 10px 18px !important; }
+  /* без кнопки копіювання: новий момент — потягнути дату вправо */
+  html.mm .copy-pill { display: none !important; }
+  html.mm .map-snap-badge { position: relative; }
+  .mm-up-arrow { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff;
+    opacity: 0; transform: translateY(6px); transition: opacity 0.15s, transform 0.2s; pointer-events: none; }
+  .mm-up-arrow .ico { width: 26px; height: 26px; stroke-width: 2.4; }
+  html.mm .map-snap-badge.mm-up { background: #1a73e8 !important; border-color: #1a73e8 !important; }
+  .map-snap-badge.mm-up .mm-up-arrow { opacity: 1; transform: none; }
+  .map-snap-badge .snap-badge-mid { transition: opacity 0.15s; }
+  .map-snap-badge.mm-up .snap-badge-mid { opacity: 0; }
+  html.mm .map-bottom .nav-pill { transition: opacity 0.2s, transform 0.2s; }
+  html.mm .map-bottom.mm-pulling .nav-pill { opacity: 0; transform: scale(0.85); pointer-events: none; }
+  /* вікно «Следующий момент» */
+  .mm-next-box .modal-title { margin-bottom: 12px !important; }
+  .mm-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px;
+    background: #fef7e0; color: #7a5a00; font-size: 13px; line-height: 1.4; }
+  .mm-warn .ico { width: 18px; height: 18px; flex-shrink: 0; color: #e37400; }
+  .mm-pager { overflow: hidden; margin: 0 -4px; }
+  .mm-pages { display: flex; align-items: center; width: 200%; transition: transform 0.3s cubic-bezier(0.2,0.8,0.2,1); }
+  .mm-page { width: 50%; padding: 0 4px; box-sizing: border-box; }
+  .mm-big { min-height: 160px; border-radius: 18px; background: #e8f0fe; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; }
+  .mm-big span { font-size: 13px; color: #1a73e8; font-weight: 600; }
+  .mm-big b { font: 700 26px var(--font-head); color: #202124; }
+  .mm-cal-title { flex: 1; text-align: center; font: 600 15px var(--font-head); color: #202124; }
+  .mm-next .cal-head { display: flex; align-items: center; margin-bottom: 4px; }
+  .mm-next .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .mm-next .cal-day { height: 36px !important; width: 36px !important; font-size: 14px !important; position: relative; border: 0; cursor: pointer; }
+  .mm-dots { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
+  .mm-dots i { width: 8px; height: 8px; border-radius: 50%; background: #c5d9f8; cursor: pointer; transition: background 0.2s, transform 0.2s; }
+  .mm-dots i.on { background: #1a73e8; transform: scale(1.15); }
+
+  /* 5. Календар — як у Google: білий, круглі дні, синій вибраний день */
+  html.mm .snap-cal { width: 340px !important; padding: 16px 14px 12px !important; border-radius: 26px !important;
+    animation: mmPop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important; }
+  html.mm .cal-head { gap: 6px; margin-bottom: 10px; }
+  html.mm .cal-sel { background: transparent !important; border: 0 !important; font: 600 16px var(--font-head) !important; color: #202124 !important;
+    padding: 6px 4px !important; height: auto !important; box-shadow: none !important; }
+  html.mm .cal-sel.year { flex: 0 0 auto; }
+  html.mm .cal-nav { width: 38px !important; height: 38px !important; border-radius: 50% !important; border: 0 !important;
+    background: transparent !important; color: #5f6368 !important; display: flex; align-items: center; justify-content: center; padding: 0; }
+  html.mm .cal-nav:active { background: #f1f3f4 !important; }
+  html.mm .cal-nav .ico { width: 20px; height: 20px; }
+  html.mm .cal-wd { font: 500 12px var(--font-head); color: #80868b; padding: 4px 0 6px; }
+  html.mm .cal-grid { gap: 2px 0; }
+  html.mm .cal-day { height: 42px !important; width: 42px; margin: 0 auto; border-radius: 50% !important; background: transparent !important;
+    color: #3c4043 !important; font: 400 15px var(--font-head) !important; }
+  html.mm .cal-day.has { color: #202124 !important; font-weight: 600 !important; }
+  html.mm .cal-day.has::after { background: #1a73e8 !important; bottom: 5px; }
+  html.mm .cal-day.before { opacity: 0.4; }
+  html.mm .cal-day.span { background: #e8f0fe !important; border-radius: 0 !important; width: 100%; }
+  html.mm .cal-day.today { box-shadow: inset 0 0 0 1.5px #1a73e8 !important; color: #1a73e8 !important; }
+  html.mm .cal-day.cur { background: #1a73e8 !important; color: #fff !important; font-weight: 600 !important; }
+  html.mm .cal-day.cur::after { background: #fff !important; }
+  html.mm .cal-foot { justify-content: space-between; margin-top: 10px; }
+  html.mm .cal-foot .btn { flex: 0 0 auto !important; background: transparent !important; border: 0 !important; color: #1a73e8 !important;
+    font: 600 14px var(--font-head) !important; padding: 8px 12px !important; border-radius: 18px !important; }
+  html.mm .cal-hint { font-size: 11px; color: #80868b; }
+</style>
+<script id="mmSkinJs">
+(function () {
+  if (!isMobile()) return;   // прототип — лише для телефона (на ПК звичайний вигляд)
+  document.documentElement.classList.add('mm');
+  const I = {
+    search: '<svg class="ico" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg>',
+    more: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="18.5" r="1.4" fill="currentColor"/></svg>',
+    undo: '<svg class="ico" viewBox="0 0 24 24"><path d="m9 14-5-5 5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+    redo: '<svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
+    hand: '<svg class="ico" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-7a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11.5v-5a1.5 1.5 0 0 1 3 0v6"/><path d="M17 10a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-1.2a6 6 0 0 1-4.6-2.2l-3.3-4a1.5 1.5 0 0 1 2.2-2L8 15"/></svg>',
+    pin: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.2 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>',
+    shape: '<svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="8" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="8" cy="19" r="2"/><path d="M6.97 7.67 15.03 6.33M17.36 7.97l1.28 7.06M17.03 17.36 9.97 18.64M7.47 17.07 5.53 9.93"/></svg>',
+    line: '<svg class="ico" viewBox="0 0 24 24"><path d="M5.5 18c3 0 4-4.5 6.5-6.2S17 10.5 18.5 6"/><circle cx="5" cy="18.5" r="1.8"/><circle cx="19" cy="5.5" r="1.8"/></svg>',
+    text: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/></svg>',
+    merge: '<svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+    spark: '<svg class="ico" viewBox="0 0 24 24"><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
+    ruler: '<svg class="ico" viewBox="0 0 24 24"><path d="M3.8 16.2 16.2 3.8l4 4L7.8 20.2z"/><path d="M8 12l1.6 1.6M10.6 9.4l1.6 1.6M13.2 6.8l1.6 1.6"/></svg>',
+    list: '<svg class="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/></svg>',
+    folder: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7.5A2 2 0 0 1 5 5.5h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    down: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
+    eye: '<svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    left: '<svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg>',
+    right: '<svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg>',
+    bucket: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 11.5 11.5 5l7 7-6.5 6.5a2 2 0 0 1-2.8 0L5 14.3a2 2 0 0 1 0-2.8z"/><path d="M5 11.5h13.5"/><path d="M20 15.5s1.5 1.9 1.5 3a1.5 1.5 0 0 1-3 0c0-1.1 1.5-3 1.5-3z"/></svg>',
+    pencil: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 20l4.2-1L19.5 7.7a2.1 2.1 0 0 0-3-3L5.2 15.8z"/><path d="M14.5 6.7l3 3"/></svg>',
+    trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.9 11.6A2 2 0 0 0 9.4 20.5h5.2a2 2 0 0 0 2-1.9L17.5 7"/></svg>',
+    sliders: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+    area: '<svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12 12 4M4 20 20 4M12 20l8-8"/></svg>',
+    perim: '<svg class="ico" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="1.5"/></svg>',
+    len: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 18 20 6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>',
+  };
+
+  // Список карт: кнопка «+» внизу праворуч — нова карта (картку «Новая карта» сховано)
+  const fab = document.createElement('button');
+  fab.className = 'mm-fab';
+  fab.setAttribute('aria-label', 'Новая карта');
+  fab.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+  fab.addEventListener('click', () => homeCreateMap());
+  document.getElementById('mapsHome')?.appendChild(fab);
+
+  // ── Карта за замовчуванням — біла Google (свій ключ власника; обмежений його сайтом) ──
+  const MM_GKEY = 'AIzaSyDdMcoPBo0Uuw_9UNXDtJTptexwyCF6Bx4';
+  const _gkOrig = googleKey;
+  googleKey = function () { return _gkOrig() || MM_GKEY; };
+  // У прототипі вибір підкладки — свій (не чіпає вибір в основному MapChrono)
+  const _sbOrig = setBasemap;
+  setBasemap = function (key, save) {
+    _sbOrig(key, false);
+    if (save !== false) { try { localStorage.setItem('mapchrono_mm_basemap', _currentBasemap); } catch (e) {} }
+  };
+  try { setBasemap(localStorage.getItem('mapchrono_mm_basemap') || 'gMap', false); } catch (e) {}
+
+  // ── «Следующий момент»: легенько потягнути (або швидко змахнути) пузир з датою ВГОРУ ──
+  // Тримаєш палець — пузир лишається нагорі, синіє зі стрілкою ↑, «назад/вперед» зникають;
+  // відпустив — вікно. Горизонтальний свайп по даті, як і раніше, гортає моменти.
+  (function () {
+    const badge = document.getElementById('snapBadge');
+    const mid = badge && badge.querySelector('.snap-badge-mid');
+    const bottom = badge && badge.parentElement;
+    if (!badge || !mid) return;
+    const arrow = document.createElement('div');
+    arrow.className = 'mm-up-arrow';
+    arrow.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+    badge.appendChild(arrow);
+    const ARM = 22;   // стільки пікселів угору досить
+    let x0 = null, y0 = null, t0 = 0, mode = null, armed = false, dy = 0;
+    const setVisual = () => {
+      const up = Math.max(0, -dy);
+      badge.style.transform = armed ? 'translateY(-16px)' : `translateY(${-Math.min(16, up * 0.7)}px)`;
+      badge.classList.toggle('mm-up', armed);
+      bottom.classList.toggle('mm-pulling', armed);
+    };
+    const reset = () => {
+      badge.style.transition = 'transform 0.28s cubic-bezier(0.3,1.3,0.5,1), background 0.2s';
+      badge.style.transform = '';
+      badge.classList.remove('mm-up');
+      bottom.classList.remove('mm-pulling');
+      setTimeout(() => { badge.style.transition = ''; }, 300);
+    };
+    const start = (x, y) => { x0 = x; y0 = y; t0 = Date.now(); mode = null; armed = false; dy = 0; badge.style.transition = 'transform 0.12s ease-out, background 0.2s'; };
+    // true — рух забрали собі (вертикальний), стандартний свайп не чіпає
+    const move = (x, y) => {
+      if (x0 == null || !state.snapshots.length) return false;
+      const dx = x - x0;
+      dy = y - y0;
+      if (!mode) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return false;
+        mode = (dy < 0 && Math.abs(dy) > Math.abs(dx)) ? 'up' : 'h';
+      }
+      if (mode !== 'up') return false;
+      armed = dy <= -ARM;
+      setVisual();
+      return true;
+    };
+    const end = () => {
+      if (x0 == null) return;
+      const fast = mode === 'up' && dy < -10 && Date.now() - t0 < 260;   // швидкий змах угору
+      const go = mode === 'up' && (armed || fast);
+      const was = mode;
+      x0 = null; mode = null;
+      reset();
+      if (was === 'up') _suppressNextClick('.snap-badge-mid');
+      if (go) { const s = getCurrentSnap(); if (s) openNextMoment(s.id); }
+    };
+    // capture на батьківському елементі — спрацьовує раніше за стандартний свайп по даті
+    badge.addEventListener('touchstart', e => { if (e.touches.length === 1 && e.target.closest('.snap-badge-mid')) start(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true, capture: true });
+    badge.addEventListener('touchmove', e => {
+      if (move(e.touches[0].clientX, e.touches[0].clientY)) { e.preventDefault(); e.stopPropagation(); }
+    }, { passive: false, capture: true });
+    badge.addEventListener('touchend', end, { capture: true });
+    badge.addEventListener('touchcancel', () => { x0 = null; mode = null; reset(); }, { capture: true });
+    // мишею на ПК — те саме
+    badge.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.target.closest('.snap-badge-mid')) start(e.clientX, e.clientY); }, true);
+    window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && move(e.clientX, e.clientY)) e.stopPropagation(); }, true);
+    window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') end(); }, true);
+  })();
+
+  // ── Вікно «Следующий момент»: по центру; гортається «Следующий день» ↔ «Своя дата»
+  //    (календар); блакитні крапки знизу; попередження, якщо момент не останній ──
+  const nm = document.createElement('div');
+  nm.className = 'modal-overlay mm-next';
+  nm.style.display = 'none';
+  document.body.appendChild(nm);
+  let nmSrc = null, nmPage = 0, nmCal = null, nmPick = null;
+  const iso = d => d.toISOString().slice(0, 10);
+  const nextDay = s => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(Date.UTC(y, m - 1, d + 1))); };
+  function nmCalHtml() {
+    const { y, m } = nmCal;
+    const pad = n => String(n).padStart(2, '0');
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    const has = new Set(state.snapshots.map(s => s.date));
+    let cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<div class="cal-wd">${d}</div>`).join('');
+    for (let i = 0; i < lead; i++) cells += '<div></div>';
+    for (let d = 1; d <= days; d++) {
+      const s = `${y}-${pad(m + 1)}-${pad(d)}`;
+      cells += `<button class="cal-day${has.has(s) ? ' has' : ''}${s === nmPick ? ' cur' : ''}" data-day="${s}">${d}</button>`;
+    }
+    return `<div class="cal-head"><button class="cal-nav" data-cal="-1"><svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg></button>
+      <div class="mm-cal-title">${CAL_MONTHS[m]} ${y}</div>
+      <button class="cal-nav" data-cal="1"><svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg></button></div>
+      <div class="cal-grid">${cells}</div>`;
+  }
+  function nmRender() {
+    const src = state.snapshots.find(s => s.id === nmSrc);
+    if (!src) return;
+    const nd = nextDay(src.date);
+    const n = state.snapshots.length, last = state.snapshots[n - 1];
+    const notLast = last && last.id !== src.id;
+    nm.innerHTML = `<div class="modal mm-next-box">
+      <div class="modal-title">Следующий момент</div>
+      ${notLast ? `<div class="mm-warn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/></svg>
+        <span>Это не последний момент (${formatDate(src.date)}). Новый момент будет копией именно его.</span></div>` : ''}
+      <div class="mm-pager"><div class="mm-pages" style="transform:translateX(${-nmPage * 50}%)">
+        <div class="mm-page" data-p="0"><div class="mm-big"><span>Следующий день</span><b>${formatDate(nd)}</b></div></div>
+        <div class="mm-page" data-p="1">${nmCalHtml()}</div>
+      </div></div>
+      <div class="mm-dots"><i class="${nmPage ? '' : 'on'}" data-go="0"></i><i class="${nmPage ? 'on' : ''}" data-go="1"></i></div>
+      <div class="modal-footer"><button class="btn" data-n="cancel">Отмена</button><button class="btn primary" data-n="ok">Создать</button></div></div>`;
+    nm._nd = nd;
+  }
+  function openNextMoment(id) {
+    const src = state.snapshots.find(s => s.id === id);
+    if (!src) return;
+    nmSrc = id; nmPage = 0;
+    nmPick = nextDay(src.date);
+    const [y, m] = nmPick.split('-').map(Number);
+    nmCal = { y, m: m - 1 };
+    nmRender();
+    nm.style.display = 'flex';
+  }
+  function closeNext() { nm.style.display = 'none'; nmSrc = null; }
+  function setPage(p) {
+    nmPage = Math.max(0, Math.min(1, p));
+    const pages = nm.querySelector('.mm-pages');
+    if (pages) pages.style.transform = `translateX(${-nmPage * 50}%)`;
+    nm.querySelectorAll('.mm-dots i').forEach((d, i) => d.classList.toggle('on', i === nmPage));
+  }
+  nm.addEventListener('click', e => {
+    if (e.target === nm) { closeNext(); return; }
+    const dot = e.target.closest('[data-go]'); if (dot) { setPage(+dot.dataset.go); return; }
+    const cn = e.target.closest('[data-cal]');
+    if (cn) { let m = nmCal.m + +cn.dataset.cal, y = nmCal.y; if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; } nmCal = { y, m }; nm.querySelector('[data-p="1"]').innerHTML = nmCalHtml(); return; }
+    const day = e.target.closest('[data-day]');
+    if (day) { nmPick = day.dataset.day; nm.querySelector('[data-p="1"]').innerHTML = nmCalHtml(); return; }
+    const b = e.target.closest('[data-n]');
+    if (!b) return;
+    if (b.dataset.n === 'cancel') { closeNext(); return; }
+    const date = nmPage === 0 ? nm._nd : nmPick;
+    if (!date) return;
+    copySnapSourceId = nmSrc;
+    document.getElementById('copySnapDate').value = date;
+    closeNext();
+    confirmCopySnap();
+  });
+  // гортання сторінок пальцем
+  (function () {
+    let sx = null, sy = null;
+    nm.addEventListener('touchstart', e => { if (e.target.closest('.mm-pager')) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+    nm.addEventListener('touchend', e => {
+      if (sx == null) return;
+      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) setPage(nmPage + (dx < 0 ? 1 : -1));
+    });
+  })();
+  // усі шляхи «копіювати момент» (меню момента, список моментів) — у нове вікно
+  openCopySnapModal = function (id) { openNextMoment(id); };
+  // Календар: стрілки ◀ ▶ → акуратні шеврони
+  const _calOrig = renderSnapCalendar;
+  renderSnapCalendar = function () {
+    _calOrig.apply(this, arguments);
+    document.querySelectorAll('#snapCal .cal-nav').forEach((b, i) => {
+      b.innerHTML = i ? '<svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg>' : '<svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg>';
+    });
+  };
+
+  // ── Розмітка ──
+  const top = document.createElement('div');
+  top.id = 'mmTop';
+  top.innerHTML = `
+    <div class="mm-searchrow">
+      <form class="mm-search mm-glass" id="mmSearchForm"><input id="mmSearch" type="search" placeholder="Поиск населённых пунктов" autocomplete="off"><button type="submit" aria-label="Найти">${I.search}</button></form>
+      <button class="mm-avatar mm-glass" id="mmMore" aria-label="Меню">${I.more}</button>
+    </div>
+    <div class="mm-tools">
+      <div class="mm-grp mm-glass"><button data-a="undo" title="Отменить">${I.undo}</button><button data-a="redo" title="Повторить">${I.redo}</button></div>
+      <div class="mm-grp mm-glass"><button data-a="select" title="Выбор">${I.hand}</button><button data-a="marker" title="Маркер">${I.pin}</button><button data-a="shape" title="Линия или фигура">${I.shape}</button></div>
+      <div class="mm-grp mm-glass"><button data-a="newterr" title="Новые территории">${I.spark}</button></div>
+      <div class="mm-grp mm-glass"><button data-a="ruler" title="Линейка">${I.ruler}</button></div>
+    </div>
+    <button class="mm-legend mm-glass" id="mmLegend">${I.list}<span>ОБОЗНАЧЕНИЯ</span></button>`;
+  document.body.appendChild(top);
+
+  const shapeMenu = document.createElement('div');
+  shapeMenu.id = 'mmShapeMenu';
+  shapeMenu.className = 'mm-glass';
+  shapeMenu.innerHTML = `
+    <button data-s="poly">${I.shape}Полигон</button>
+    <button data-s="line">${I.line}Линия</button>
+    <button data-s="label">${I.text}Текст</button>
+    <button data-s="merge">${I.merge}Объединить полигоны</button>`;
+  document.body.appendChild(shapeMenu);
+
+  const scrim = document.createElement('div');
+  scrim.id = 'mmScrim';
+  const drawer = document.createElement('div');
+  drawer.id = 'mmDrawer';
+  drawer.className = 'mm-glass';
+  document.body.append(scrim, drawer);
+
+  // ── Інструменти ──
+  const act = {
+    undo: () => undoAction(), redo: () => redoAction(),
+    select: () => toolClick('select'), marker: () => toolClick('marker'),
+    newterr: () => toggleNewTerrBtn(), ruler: () => toolClick('ruler'),
+    shape: btn => toggleShapeMenu(btn),
+  };
+  top.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => act[b.dataset.a](b)));
+  function toggleShapeMenu(btn) {
+    if (shapeMenu.style.display === 'block') { shapeMenu.style.display = 'none'; return; }
+    const r = btn.getBoundingClientRect();
+    shapeMenu.style.display = 'block';
+    shapeMenu.style.left = Math.min(r.left, window.innerWidth - shapeMenu.offsetWidth - 10) + 'px';
+    shapeMenu.style.top = (r.bottom + 8) + 'px';
+  }
+  shapeMenu.addEventListener('click', e => {
+    const b = e.target.closest('[data-s]');
+    if (!b) return;
+    shapeMenu.style.display = 'none';
+    ({ poly: () => { if (activeTool !== 'area') toggleAreaTool(); }, line: () => toolClick('line'),
+       label: () => toolClick('label'), merge: () => toggleMergeMode() })[b.dataset.s]();
+  });
+  document.addEventListener('pointerdown', e => {
+    if (shapeMenu.style.display === 'block' && !shapeMenu.contains(e.target) && !e.target.closest('[data-a="shape"]')) shapeMenu.style.display = 'none';
+  }, true);
+  document.getElementById('mmMore').addEventListener('click', e => toggleFileMenu(e.currentTarget));
+  document.getElementById('mmSearchForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = document.getElementById('mmSearch').value.trim();
+    const panel = document.getElementById('boundarySearchPanel');
+    if (!panel.classList.contains('open')) toggleBoundarySearch();
+    const bi = document.getElementById('bsInput');
+    bi.value = q;
+    onBsInput();
+    document.getElementById('mmSearch').blur();
+  });
+
+  // Стан кнопок — дзеркало прихованого стандартного тулбара (той міняє класи сам)
+  function sync() {
+    const on = id => document.getElementById(id)?.classList.contains('active');
+    const set = (a, v) => top.querySelector(`[data-a="${a}"]`)?.classList.toggle('on', !!v);
+    set('select', activeTool === 'select' && !mergeMode);
+    set('marker', activeTool === 'marker');
+    set('shape', ['area', 'polygon', 'line', 'label'].includes(activeTool) || mergeMode);
+    set('ruler', activeTool === 'ruler');
+    set('newterr', on('tool-newterr'));
+    top.querySelector('[data-a="undo"]').disabled = !!document.getElementById('btn-undo')?.disabled;
+    top.querySelector('[data-a="redo"]').disabled = !!document.getElementById('btn-redo')?.disabled;
+  }
+  const mo = new MutationObserver(() => requestAnimationFrame(sync));
+  ['toolbar', 'btn-undo', 'btn-redo'].forEach(id => { const n = document.getElementById(id); if (n) mo.observe(n, { subtree: true, attributes: true, attributeFilter: ['class', 'disabled'] }); });
+  sync();
+
+  // ── Бічна панель ──
+  const typeSvg = el => {
+    const c = el.strokeColor || el.color || '#fff', f = el.fillColor || el.color || '#fff';
+    if (el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle')
+      return `<svg viewBox="0 0 24 24" width="24" height="24"><path d="M5 8 17 6l2 11-11 2z" fill="${f}" fill-opacity="0.45" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/><g fill="#fff" stroke="${c}" stroke-width="1.2"><circle cx="5" cy="8" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="8" cy="19" r="2"/></g></svg>`;
+    if (el.type === 'line') return `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"><path d="M4 18c3 0 4-5 7-7s6-1 9-6"/></svg>`;
+    if (el.type === 'marker') return el.photo ? `<img src="${el.photo}" style="width:22px;height:22px;object-fit:contain;">` : _iconGlyph(el.emoji || '📍', 20);
+    return `<span style="font:700 15px Georgia,serif;color:${c};">T</span>`;
+  };
+  function renderDrawer() {
+    const snap = getCurrentSnap();
+    const meta = getMapsIndex().find(m => m.id === activeMapId);
+    const idx = snap ? state.snapshots.indexOf(snap) : -1;
+    const els = snap ? snap.elements : [];
+    drawer.innerHTML = `
+      <div class="mmd-head"><div class="mmd-title" id="mmTitle">${escHtml((meta && meta.name) || state.mapName || 'Без названия')}</div>
+        <button class="mmd-icon" id="mmDMore" aria-label="Меню карты">${I.more}</button></div>
+      <div class="mmd-sub">${state.snapshots.length} ${pluralUk(state.snapshots.length, 'момент', 'момента', 'моментов')}</div>
+      <div class="mmd-actions">
+        <button data-d="maps">${I.folder}Мои карты</button>
+        <button data-d="export">${I.down}Экспорт</button>
+        <button data-d="preview">${I.eye}Просмотр</button>
+      </div>
+      ${snap ? `<div class="mmd-moment">
+        <button class="mmd-icon" data-d="prev" ${idx > 0 ? '' : 'disabled'}>${I.left}</button>
+        <div class="mmd-date" data-d="cal"><b>${formatDate(snap.date)}${snapSeqText(snap)}</b><span>Момент ${idx + 1} из ${state.snapshots.length}</span></div>
+        <button class="mmd-icon" data-d="next" ${idx < state.snapshots.length - 1 ? '' : 'disabled'}>${I.right}</button>
+        <button class="mmd-icon" data-d="snapmenu">${I.more}</button></div>` : ''}
+      <div class="mmd-layer"><b>${snap ? 'Объекты момента' : 'Моментов пока нет'}</b><span>${snap ? els.length : ''}</span></div>
+      <div class="mmd-list">${!snap
+        ? `<div class="mmd-empty">Добавьте первый момент: кнопка «Все моменты» в меню момента</div><div style="padding:0 12px;"><button class="mmc-more" data-d="timeline">Все моменты</button></div>`
+        : els.length ? els.map(el => `<div class="mmd-item${el.id === selectedElement ? ' on' : ''}" data-id="${el.id}"><span class="tp">${typeSvg(el)}</span><span class="nm">${escHtml(el.name || 'Без названия')}</span></div>`).join('')
+        : '<div class="mmd-empty">В этом моменте пока ничего нет</div>'}</div>`;
+  }
+  function openDrawer() { renderDrawer(); document.documentElement.classList.add('mm-open'); }
+  function closeDrawer() { document.documentElement.classList.remove('mm-open'); }
+  document.getElementById('mmLegend').addEventListener('click', openDrawer);
+  scrim.addEventListener('click', closeDrawer);
+  drawer.addEventListener('click', e => {
+    const item = e.target.closest('.mmd-item');
+    if (item) { closeDrawer(); focusEl(item.dataset.id); return; }
+    if (e.target.closest('#mmTitle')) { closeDrawer(); openRenameMapDialog(); return; }
+    if (e.target.closest('#mmDMore')) { toggleFileMenu(e.target.closest('#mmDMore')); return; }
+    const d = e.target.closest('[data-d]');
+    if (!d || d.disabled) return;
+    const k = d.dataset.d;
+    if (k === 'maps') { closeDrawer(); openMapsHome(); }
+    else if (k === 'export') { exportData(); }
+    else if (k === 'preview') { closeDrawer(); toggleUI(); }
+    else if (k === 'prev') { navigateSnap(-1); }
+    else if (k === 'next') { navigateSnap(1); }
+    else if (k === 'cal') { closeDrawer(); toggleSnapCalendar(); }
+    else if (k === 'timeline') { closeDrawer(); openMobSheet('mobSheetTimeline'); renderMobTimeline(); }
+    else if (k === 'snapmenu') {
+      const snap = getCurrentSnap();
+      appDialog(snap ? `Момент ${formatDate(snap.date)}${snapSeqText(snap)}` : 'Момент', [
+        { key: 'copy', label: 'Следующий момент', cls: 'ac-pri' },
+        { key: 'all', label: 'Все моменты' },
+        { key: 'del', label: 'Удалить момент', cls: 'ac-ok' },
+        { key: '0', label: 'Отмена' },
+      ]).then(r => {
+        if (r === 'copy' && snap) { closeDrawer(); openCopySnapModal(snap.id); }
+        else if (r === 'all') { closeDrawer(); openMobSheet('mobSheetTimeline'); renderMobTimeline(); _mobTimelineScrollToCurrent(); }
+        else if (r === 'del' && snap) deleteSnapshot(snap.id);
+      });
+    }
+  });
+  // «Предпросмотр» — повернутись: тап по карті з прихованим інтерфейсом не знімає приховування,
+  // тож у режимі перегляду лишаємо невелику кнопку «Обозначения» видимою
+  const css = document.createElement('style');
+  css.textContent = `html.mm body.ui-hidden #mmTop .mm-legend { display: flex !important; } html.mm body.ui-hidden #mmTop .mm-searchrow, html.mm body.ui-hidden #mmTop .mm-tools { display: none; }`;
+  document.head.appendChild(css);
+  document.getElementById('mmLegend').addEventListener('click', () => { if (document.body.classList.contains('ui-hidden')) toggleUI(); }, true);
+
+  // ── Картка об'єкта ──
+  let lastLL = null, card = null, cardMode = 'view';
+  map.getContainer().addEventListener('pointerdown', e => { try { lastLL = map.mouseEventToLatLng(e); } catch (_) {} }, true);
+  function anchorFor(el) {
+    const l = mapLayers[el.id];
+    if (el.latlng) return L.latLng(el.latlng);
+    if (lastLL && l && l.getBounds && l.getBounds().pad(0.05).contains(lastLL)) return lastLL;
+    return l && l.getBounds ? l.getBounds().getCenter() : map.getCenter();
+  }
+  function stats(el) {
+    const out = [];
+    if (el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle') {
+      out.push(`<span>${I.area}${formatArea(_elAreaKm2(el))}</span>`);
+      let per = 0;
+      if (el.type === 'circle') per = 2 * Math.PI * (el.radius || 0);
+      else if (Array.isArray(el.points) && el.points.length > 2) {
+        const p = el.points;
+        for (let i = 0; i < p.length; i++) per += map.distance(p[i], p[(i + 1) % p.length]);
+      }
+      if (per) out.push(`<span>${I.perim}${formatDist(per)}</span>`);
+    } else if (el.type === 'line' && Array.isArray(el.points) && el.points.length > 1) {
+      let m = 0;
+      for (let i = 1; i < el.points.length; i++) m += map.distance(el.points[i - 1], el.points[i]);
+      out.push(`<span>${I.len}${formatDist(m)}</span>`);
+    }
+    return out.join('');
+  }
+  function cardHtml(el) {
+    if (cardMode === 'edit') return `<div class="mmc">
+      <input id="mmcName" value="${escHtml(el.name || '')}" placeholder="Название">
+      <textarea id="mmcNotes" placeholder="Описание">${escHtml(el.notes || '')}</textarea>
+      <div class="mmc-btns"><button class="pri" data-c="save">Сохранить</button><button data-c="cancel">Отмена</button></div></div>`;
+    if (false) {
+      const op = Math.round((el.opacity ?? 0.25) * 100), w = el.weight ?? (el.type === 'line' ? 3 : 2);
+      let body = '';
+      if (el.type === 'marker') {
+        body = `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>`;
+      } else {
+        body = `${paletteHtml(el.id, 'color', el.type === 'line' || el.type === 'label' ? (el.color || '') : _elAllColor(el))}
+          ${el.type === 'line' || el.type === 'label' ? '' : `<div class="mmc-lbl">Прозрачность</div><input type="range" min="0" max="100" value="${op}" data-r="opacity">`}
+          ${el.type === 'label' ? '' : `<div class="mmc-lbl">Ширина границы</div><input type="range" min="0.5" max="12" step="0.5" value="${w}" data-r="weight">`}`;
+      }
+      return `<div class="mmc"><div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Цвет'}<button class="mmd-icon" data-c="back" aria-label="Назад">✕</button></div>${body}
+        <button class="mmc-more" data-c="all">Все настройки</button></div>`;
+    }
+    const nm = (el.name || '').trim();
+    return `<div class="mmc">
+      <div class="mmc-head"><div class="mmc-title${nm ? '' : ' empty'}">${nm ? escHtml(nm) : 'Без названия'}</div>
+        <button class="mmc-x" data-c="close" aria-label="Закрыть"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      ${el.notes ? `<div class="mmc-notes">${escHtml(el.notes)}</div>` : ''}
+      <div class="mmc-foot"><div class="mmc-stats">${stats(el)}</div>
+        <div class="mmc-acts"><button data-c="style" aria-label="Стиль">${I.bucket}</button><button data-c="edit" aria-label="Изменить">${I.pencil}</button><button class="danger" data-c="del" aria-label="Удалить">${I.trash}</button></div></div></div>`;
+  }
+  // ── Віконце стилю (ведро): окремо поверх карти, як у My Maps — картка лишається як є ──
+  const styleBox = document.createElement('div');
+  styleBox.id = 'mmStyle';
+  styleBox.className = 'mm-glass';
+  document.body.appendChild(styleBox);
+  let styleId = null;
+  function styleHtml(el) {
+    const op = Math.round((el.opacity ?? 0.25) * 100), w = el.weight ?? (el.type === 'line' ? 3 : 2);
+    const body = el.type === 'marker'
+      ? `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>`
+      : `${paletteHtml(el.id, 'color', el.type === 'line' || el.type === 'label' ? (el.color || '') : _elAllColor(el))}
+         ${el.type === 'line' || el.type === 'label' ? '' : `<div class="mmc-lbl">Прозрачность</div><input type="range" min="0" max="100" value="${op}" data-r="opacity">`}
+         ${el.type === 'label' ? '' : `<div class="mmc-lbl">Ширина границы</div><input type="range" min="0.5" max="12" step="0.5" value="${w}" data-r="weight">`}`;
+    return `<div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Цвет'}<button class="mmd-icon" data-c="sclose" aria-label="Закрыть">✕</button></div>${body}
+      <button class="mmc-more" data-c="all">Все настройки</button>`;
+  }
+  function openStyle(id) { const el = findEl(id); if (!el) return; styleId = id; styleBox.innerHTML = styleHtml(el); styleBox.classList.add('show'); }
+  function refreshStyle() { if (styleId && styleBox.classList.contains('show')) { const el = findEl(styleId); if (el) styleBox.innerHTML = styleHtml(el); } }
+  function closeStyle() { styleBox.classList.remove('show'); styleId = null; }
+
+  function showCard(id, keepMode) {
+    const el = findEl(id);
+    if (!el) { hideCard(); return; }
+    if (!keepMode) cardMode = 'view';
+    if (!card) {
+      card = L.popup({ className: 'mm-pop', closeButton: false, autoPan: true, autoPanPadding: [16, 150], maxWidth: 340, minWidth: 250, offset: [0, el.type === 'marker' ? -14 : -6] });
+      card.on('remove', () => { if (cardMode !== 'swap') cardMode = 'view'; });
+    }
+    const same = card._mmId === id && card.isOpen();
+    // карту під картку підсуваємо лише при відкритті; зміна вигляду (ведро, олівець)
+    // більше не смикає карту вгору
+    card.options.autoPan = !same;
+    card.setLatLng(same ? card.getLatLng() : anchorFor(el)).setContent(cardHtml(el));
+    card._mmId = id;
+    if (!card.isOpen()) card.openOn(map);
+  }
+  function hideCard() { closeStyle(); if (card && card.isOpen()) map.closePopup(card); }
+  function focusEl(id) {
+    const el = findEl(id), l = mapLayers[id];
+    if (!el || !l) return;
+    lastLL = null;
+    if (l.getBounds) map.fitBounds(l.getBounds(), { padding: [40, 40], maxZoom: 13, animate: true });
+    else if (l.getLatLng) map.setView(l.getLatLng(), Math.max(map.getZoom(), 9));
+    selectElement(id);
+  }
+  // Виділення ↔ картка
+  const _selOrig = selectElement;
+  selectElement = function (id) {
+    _selOrig.apply(this, arguments);
+    if (activeTool !== 'select') return;
+    if (id) showCard(id, card && card._mmId === id && card.isOpen()); else hideCard();
+  };
+  // Дії в картці
+  document.addEventListener('click', e => {
+    const box = e.target.closest('.mm-pop, #mmStyle');
+    if (!box || !card) return;
+    const inStyle = box.id === 'mmStyle';
+    const id = inStyle ? styleId : card._mmId, el = findEl(id);
+    if (!el) return;
+    const c = e.target.closest('[data-c]');
+    const ico = e.target.closest('[data-ico]');
+    if (e.target.closest('.color-swatch')) { setTimeout(refreshStyle, 0); return; }
+    if (!c && !ico) return;
+    // Картка зараз перемалюється, і натиснута кнопка випаде з DOM — тоді Leaflet уже
+    // не впізнає, що клік був у картці, і прийме його за тап по карті (зняв би виділення)
+    e.stopPropagation();
+    if (ico) { updateElProp(id, 'photo', null); updateElProp(id, 'emoji', ico.dataset.ico); refreshStyle(); return; }
+    const k = c.dataset.c;
+    if (k === 'style') { if (styleBox.classList.contains('show')) closeStyle(); else openStyle(id); }
+    else if (k === 'sclose') { closeStyle(); }
+    else if (k === 'close') { selectElement(null); hideCard(); }
+    else if (k === 'edit') { closeStyle(); cardMode = 'edit'; showCard(id, true); setTimeout(() => document.getElementById('mmcName')?.focus(), 50); }
+    else if (k === 'back' || k === 'cancel') { cardMode = 'view'; showCard(id, true); }
+    else if (k === 'save') {
+      const nm = document.getElementById('mmcName').value, nt = document.getElementById('mmcNotes').value;
+      if (nm !== (el.name || '')) updateElProp(id, 'name', nm);
+      if (nt !== (el.notes || '')) updateElProp(id, 'notes', nt);
+      cardMode = 'view'; showCard(id, true);
+    }
+    else if (k === 'del') { hideCard(); deleteSelected(); }
+    else if (k === 'all') { hideCard(); openMobSheet('mobSheetProps'); renderMobProps(); }
+  }, true);   // capture: Leaflet не пускає кліки з картки далі
+  document.addEventListener('input', e => {
+    const r = e.target.closest && e.target.closest('#mmStyle input[type=range]');
+    if (!r || !styleId) return;
+    const v = parseFloat(r.value);
+    if (r.dataset.r === 'opacity') updateElProp(styleId, 'opacity', v / 100);
+    else updateElProp(styleId, 'weight', v);
+  });
+  // Перемалювання панелі, коли вона відкрита (зміни моменту, об'єктів)
+  const _rrOrig = renderRightPanel;
+  renderRightPanel = function () {
+    _rrOrig.apply(this, arguments);
+    if (document.documentElement.classList.contains('mm-open')) renderDrawer();
+  };
+})();
+</script>
+
 </body>
 </html>
