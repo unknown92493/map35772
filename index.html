@@ -586,7 +586,7 @@
     .header {
       position: fixed;
       /* по боках — окремі кнопки ↩ ↪ і ⛏️ ⋯ (по дві 44px + відступи) */
-      top: calc(6px + env(safe-area-inset-top, 0px)); left: 106px; right: 60px;
+      top: calc(6px + env(safe-area-inset-top, 0px)); left: 106px; right: 106px;
       min-width: 0;
       padding: 3px; gap: 0;
       background: rgba(17,19,24,0.94); border: 1px solid var(--border2); border-radius: var(--r2);
@@ -675,6 +675,8 @@
     .mob-float.undo-btn { left: 6px; }
     .mob-float.redo-btn { left: 56px; }
     .mob-float.trim-btn { right: 56px; font-size: 19px; }
+    .mob-float.search-btn { right: 56px; }
+    .mob-float.search-btn.active { background: #fff !important; color: #000 !important; }
     .mob-float.more-btn { right: 6px; font-size: 24px; font-weight: 700; }
     /* Неактивна кнопка — блідне лише іконка, фон лишається щільним (як на ПК) */
     .mob-float.dim .mf-ico { opacity: 0.4; }
@@ -684,7 +686,7 @@
     .cal-day { height: 40px; font-size: 14px; }
     .cal-sel, .cal-nav { height: 36px; font-size: 13px; }
     .cal-nav { width: 36px; }
-    .ui-hidden .mob-float.trim-btn, .ui-hidden .mob-float.more-btn { display: none; }
+    .ui-hidden .mob-float.trim-btn, .ui-hidden .mob-float.more-btn, .ui-hidden .mob-float.search-btn { display: none; }
 
     /* Панель малювання — над плашкою моменту, кнопки під палець. Прив'язана до
        країв екрана: .map-wrap на телефоні буває ширшим за екран, і центр по ньому съезжает */
@@ -2068,6 +2070,17 @@
     html.standalone .app { height: 100% !important; }
   }
 
+  .lock-sub { font-size: 12px; font-weight: 400; color: var(--text3); margin-top: 4px; }
+  #lockDlg .pt-toggle { margin-bottom: 12px; }
+
+  /* Дизайн карти: підкладки Google */
+  .bm-g { position: absolute; left: 8px; bottom: 6px; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; color: #4285F4; font: 700 14px/22px Arial, sans-serif; text-align: center;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+  .bm-gkey { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r2, 10px);
+    font-size: 11px; line-height: 1.5; color: var(--text3); }
+  .bm-gkey .btn { margin-top: 6px; }
+
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
     body.sheet-open .draft-bar, body.sheet-open .ruler-total-bar, body.sheet-open #ntSummaryWidget { visibility: hidden !important; }
@@ -2128,14 +2141,11 @@
           <span class="t-glyph">T</span><span class="tool-tooltip">Текст</span>
         </button>
         <div class="tool-sep"></div>
-        <button class="tool-btn trim-btn desk-only" style="display:none;" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного">
-          <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg><span class="tool-tooltip">Обрезать остальные по границе выбранного полигона</span>
+        <button class="tool-btn desk-only" id="tool-boundary" onclick="toggleBoundarySearch()" title="Поиск">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg><span class="tool-tooltip">Поиск населённых пунктов</span>
         </button>
         <button class="tool-btn" id="tool-ruler" onclick="toolClick('ruler')" title="Линейка">
           <svg class="ico" viewBox="0 0 24 24"><path d="M3.8 16.2 16.2 3.8l4 4L7.8 20.2z"/><path d="M8 12l1.6 1.6M10.6 9.4l1.6 1.6M13.2 6.8l1.6 1.6"/></svg><span class="tool-tooltip">Линейка (измерить расстояние)</span>
-        </button>
-        <button class="tool-btn" id="tool-boundary" onclick="toggleBoundarySearch()" title="Границы населённых пунктов">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M3.5 20V10.5L9 6l5.5 4.5V20"/><path d="M14.5 20v-6.5l3-2.5 3 2.5V20"/><path d="M2 20h20"/><path d="M7.5 20v-4h3v4"/></svg><span class="tool-tooltip">Границы населённых пунктов</span>
         </button>
       </div>
     </div><!-- /header-center -->
@@ -2168,6 +2178,7 @@
        ⋯ праворуч (⋯ — дизайн, блокування, файл) -->
   <button class="mob-float undo-btn" onclick="undoAction()" title="Отменить"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span></button>
   <button class="mob-float redo-btn" onclick="redoAction()" title="Повторить"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></span></button>
+  <button class="mob-float search-btn" id="mobSearchBtn" onclick="toggleBoundarySearch()" title="Поиск"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg></span></button>
   <button class="mob-float trim-btn" style="display:none;" onclick="trimOthersBySelected()" title="Обрезать остальные полигоны по границе выбранного"><span class="mf-ico"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 18M8.2 15.4 20 6"/></svg></span></button>
   <button class="mob-float more-btn" id="moreBtn" onclick="toggleFileMenu(this)" title="Ещё: дизайн карты, блокировка, мои карты, экспорт, импорт"><svg class="ico fill" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg></button>
 
@@ -2292,7 +2303,7 @@
 <!-- BOUNDARY SEARCH PANEL -->
 <div class="boundary-search-panel" id="boundarySearchPanel">
   <div class="bs-title" data-drag>
-    Границы населённых пунктов
+    Поиск
     <button class="bs-close" onclick="closeBoundarySearch()">✕</button>
   </div>
   <div class="bs-input-row">
@@ -2506,7 +2517,11 @@ let state = {
 };
 
 let activeTool = 'select';
-let moveLocked = false;
+let moveLocked = false;   // хоч щось заблоковано (для значка й курсора)
+// Що саме не тягається: метки (маркери й тексти), полігони (і кола), лінії
+let lockTypes = { marker: false, polygon: false, line: false };
+function _lockGroup(type) { return (type === 'marker' || type === 'label') ? 'marker' : type === 'line' ? 'line' : 'polygon'; }
+function isMoveLocked(type) { return !!lockTypes[_lockGroup(type)]; }
 let selectedElement = null;
 let currentTab = 'props';
 let drawingPoints = [];
@@ -3107,7 +3122,68 @@ const carto = style => `https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r
                      + (cartoKey() ? `?key=${encodeURIComponent(cartoKey())}` : '');
 const CARTO_OPTS = { attribution: '©OSM ©CARTO', subdomains: 'abcd', maxZoom: 19 };
 
+// ─── КАРТИ GOOGLE ───
+// Ті самі карти й знімки, що в Google Maps / My Maps. Показуються через Google Maps
+// JavaScript API (так дозволяють умови Google) — плагін GoogleMutant кладе їх у Leaflet
+// як звичайну підкладку, усе малювання MapChrono лишається як є. Потрібен свій ключ
+// (Google Cloud → Maps JavaScript API), він лежить у браузері (localStorage).
+// Скрипти Google вантажаться лише тоді, коли вибрано підкладку Google.
+function googleKey() {
+  try { return localStorage.getItem('mapchrono_google_key') || ''; } catch (e) { return ''; }
+}
+function setGoogleKey(k, basemap) {
+  try {
+    localStorage.setItem('mapchrono_google_key', (k || '').trim());
+    if (basemap) localStorage.setItem('mapchrono_basemap', basemap);
+  } catch (e) {}
+  location.reload();   // інший ключ — Google API треба завантажити заново
+}
+function askGoogleKey(basemap) {
+  appPrompt('Ключ Google Maps API.\nСоздаётся в console.cloud.google.com → «Maps JavaScript API» → «Ключи». Ограничьте ключ адресом своего сайта.', googleKey())
+    .then(k => { if (k && k.trim()) setGoogleKey(k, basemap); });
+}
+let _gLoad = null;
+function _loadScript(src) {
+  return new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.async = true;
+    sc.onload = res;
+    sc.onerror = () => rej(new Error('не загрузилось ' + src.split('?')[0]));
+    document.head.appendChild(sc);
+  });
+}
+function _loadGoogle() {
+  if (_gLoad) return _gLoad;
+  // Google сам викликає це, коли ключ не прийнято (неправильний, не той сайт, вимкнений API)
+  window.gm_authFailure = () => toast('Google не принял ключ: проверьте ключ, что для него включён «Maps JavaScript API» и разрешён этот сайт', 'err');
+  _gLoad = _loadScript('https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(googleKey()) + '&v=weekly')
+    .then(() => _loadScript('https://cdn.jsdelivr.net/npm/leaflet.gridlayer.googlemutant@0.14.1/dist/Leaflet.GoogleMutant.js'));
+  _gLoad.catch(() => { _gLoad = null; });
+  return _gLoad;
+}
+// Темний стиль карти Google — під інтерфейс MapChrono
+const GOOGLE_DARK = [
+  { elementType: 'geometry', stylers: [{ color: '#1d2026' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#1d2026' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#9aa0a6' }] },
+  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#5f6368' }] },
+  { featureType: 'administrative.country', elementType: 'geometry.stroke', stylers: [{ color: '#e8eaed' }, { weight: 1.2 }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#c4c7cc' }] },
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#33373e' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#464b54' }] },
+  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0e1626' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#4e6d70' }] },
+  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#20242b' }] },
+];
+
 const BASEMAPS = {
+  gHybrid: { name: 'Google: спутник + подписи', hint: 'как гибрид в Google Maps', google: 'hybrid', bg: '#1f2a1e' },
+  gSat:    { name: 'Google: спутник', hint: 'чистые снимки Google', google: 'satellite', bg: '#1f2a1e' },
+  gMap:    { name: 'Google: карта', hint: 'обычная карта Google', google: 'roadmap', bg: '#e9e5dc' },
+  gDark:   { name: 'Google: тёмная', hint: 'карта Google в тёмном стиле', google: 'roadmap', styles: GOOGLE_DARK, bg: '#1d2026' },
   hybrid:  { name: 'Спутник + границы', hint: 'белые границы, как в My Maps',
              url: ESRI_IMAGERY, opts: ESRI_OPTS, bg: '#111',
              overlays: [{ url: ESRI_REF, opts: ESRI_REF_OPTS }] },
@@ -3132,12 +3208,29 @@ let _baseTileLayer = null;
 let _overlayTileLayers = [];
 let _currentBasemap = 'dark';
 
+let _bmTok = 0;
 function setBasemap(key, save) {
   if (!BASEMAPS[key]) key = 'dark';
+  // Google без ключа: на старті — тихо темна; вибрали в меню — просимо ключ
+  if (BASEMAPS[key].google && !googleKey()) {
+    if (save === false) key = 'dark'; else { askGoogleKey(key); return; }
+  }
   const bm = BASEMAPS[key];
+  const tok = ++_bmTok;
   if (_baseTileLayer) map.removeLayer(_baseTileLayer);
+  _baseTileLayer = null;
   _overlayTileLayers.forEach(l => map.removeLayer(l));
   _overlayTileLayers = [];
+  if (bm.google) {
+    _currentBasemap = key;
+    document.getElementById('map').style.background = bm.bg;
+    if (save !== false) localStorage.setItem('mapchrono_basemap', key);
+    _loadGoogle().then(() => {
+      if (tok !== _bmTok) return;   // поки вантажилось, вибрали іншу підкладку
+      _baseTileLayer = L.gridLayer.googleMutant({ type: bm.google, styles: bm.styles || [], maxZoom: 21, zIndex: 1 }).addTo(map);
+    }).catch(e => { if (tok === _bmTok) toast('Карты Google не загрузились: ' + e.message, 'err'); });
+    return;
+  }
   // Явні zIndex: підкладка знизу, референсні шари поверх неї, але все одно
   // всередині tilePane — тобто під полігонами/маркерами користувача.
   _baseTileLayer = L.tileLayer(bm.url, Object.assign({}, bm.opts, { zIndex: 1 })).addTo(map);
@@ -3155,6 +3248,7 @@ setBasemap(localStorage.getItem('mapchrono_basemap') || 'dark', false);
 
 // Один реальний тайл (Україна, z=5) як прев'ю дизайну в списку
 function basemapPreviewLayers(bm) {
+  if (bm.google) return [];
   const one = tpl => tpl.replace('{s}', 'a').replace('{r}', '').replace('{z}', '5').replace('{x}', '18').replace('{y}', '10');
   return [bm.url].concat((bm.overlays || []).map(o => o.url)).map(one);
 }
@@ -3176,6 +3270,7 @@ function openBasemapModal() {
             background:${sel?'var(--surface2)':'var(--surface)'};">
             <div style="position:relative;height:76px;background:${bm.bg};">
               ${tiles.map((t, ti) => `<div style="position:absolute;inset:0;background:url('${t}') center/cover no-repeat;${(bm.filter&&ti===0)?`filter:${bm.filter};`:''}"></div>`).join('')}
+              ${bm.google ? `<div class="bm-g">G</div>` : ''}
               ${sel?`<div style="position:absolute;top:4px;right:5px;background:var(--accent);color:#000;
                 font-size:10px;font-weight:700;border-radius:9px;padding:1px 7px;">✓</div>`:''}
             </div>
@@ -3195,6 +3290,10 @@ function openBasemapModal() {
         <button class="btn" style="margin-top:6px;"
           onclick="appPrompt('Ключ CARTO:', '').then(k => { if (k) setCartoKey(k); })">Вставить ключ</button>
       </div>`}
+      <div class="bm-gkey">${googleKey()
+        ? `Карты Google подключены. <button class="btn" onclick="askGoogleKey()">Сменить ключ</button>`
+        : `Для карт Google нужен свой ключ Google Maps API (console.cloud.google.com → «Maps JavaScript API»).
+           <button class="btn" onclick="askGoogleKey()">Вставить ключ Google</button>`}</div>
       <div class="modal-footer"><button class="btn" onclick="this.closest('.modal-overlay').remove()">Закрыть</button></div>
     </div>`;
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
@@ -3289,14 +3388,54 @@ const DEFAULT_COLOR = '#00d4aa';
 // Колір нового полігона (DEFAULT_COLOR лишається запасним для старих об'єктів без кольору)
 const NEW_POLY_COLOR = '#ffffff';
 const LABELS = ['🏠','⚔️','🏰','⭐','⚡','🔥','💀','🎯','🌊','🏔️','🚩','💎'];
+// Прапори — SVG (емодзі-прапорів Windows не малює). У даних мітки: emoji = 'flag:ua'.
+const FLAGS = {
+  ua: '<rect width="30" height="10" fill="#0057B7"/><rect y="10" width="30" height="10" fill="#FFD700"/>',
+  ru: '<rect width="30" height="20" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#0039A6"/><rect y="13.33" width="30" height="6.67" fill="#D52B1E"/>',
+  by: '<rect width="30" height="13.3" fill="#C8313E"/><rect y="13.3" width="30" height="6.7" fill="#4AA657"/><rect width="4" height="20" fill="#fff"/><path d="M2 1l1.3 2.5L2 6 .7 3.5zM2 7l1.3 2.5L2 12 .7 9.5zM2 13l1.3 2.5L2 18 .7 15.5z" fill="#C8313E"/>',
+  pl: '<rect width="30" height="10" fill="#fff"/><rect y="10" width="30" height="10" fill="#DC143C"/>',
+  de: '<rect width="30" height="6.67" fill="#000"/><rect y="6.67" width="30" height="6.67" fill="#DD0000"/><rect y="13.33" width="30" height="6.67" fill="#FFCE00"/>',
+  fr: '<rect width="10" height="20" fill="#0055A4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#EF4135"/>',
+  it: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#CE2B37"/>',
+  gb: '<rect width="30" height="20" fill="#012169"/><path d="M0 0l30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0l30 20M30 0L0 20" stroke="#C8102E" stroke-width="1.6"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="6"/><path d="M15 0v20M0 10h30" stroke="#C8102E" stroke-width="3.4"/>',
+  us: '<rect width="30" height="20" fill="#fff"/><path d="M0 0h30M0 3.08h30M0 6.15h30M0 9.23h30M0 12.3h30M0 15.4h30M0 18.5h30" stroke="#B22234" stroke-width="1.54" transform="translate(0 .77)"/><rect width="13" height="10.8" fill="#3C3B6E"/>',
+  ro: '<rect width="10" height="20" fill="#002B7F"/><rect x="10" width="10" height="20" fill="#FCD116"/><rect x="20" width="10" height="20" fill="#CE1126"/>',
+  md: '<rect width="10" height="20" fill="#0046AE"/><rect x="10" width="10" height="20" fill="#FFD200"/><rect x="20" width="10" height="20" fill="#CC092F"/><rect x="13" y="7" width="4" height="6" rx="1" fill="#B07E3C"/>',
+  lt: '<rect width="30" height="6.67" fill="#FDB913"/><rect y="6.67" width="30" height="6.67" fill="#006A44"/><rect y="13.33" width="30" height="6.67" fill="#C1272D"/>',
+  lv: '<rect width="30" height="20" fill="#9E3039"/><rect y="8" width="30" height="4" fill="#fff"/>',
+  ee: '<rect width="30" height="6.67" fill="#0072CE"/><rect y="6.67" width="30" height="6.67" fill="#000"/><rect y="13.33" width="30" height="6.67" fill="#fff"/>',
+  fi: '<rect width="30" height="20" fill="#fff"/><path d="M0 10h30M11 0v20" stroke="#002F6C" stroke-width="5"/>',
+  se: '<rect width="30" height="20" fill="#006AA7"/><path d="M0 10h30M11 0v20" stroke="#FECC02" stroke-width="4"/>',
+  hu: '<rect width="30" height="6.67" fill="#CE2939"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><rect y="13.33" width="30" height="6.67" fill="#477050"/>',
+  bg: '<rect width="30" height="6.67" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#00966E"/><rect y="13.33" width="30" height="6.67" fill="#D62612"/>',
+  cz: '<rect width="30" height="10" fill="#fff"/><rect y="10" width="30" height="10" fill="#D7141A"/><path d="M0 0l15 10L0 20z" fill="#11457E"/>',
+  at: '<rect width="30" height="20" fill="#C8102E"/><rect y="6.67" width="30" height="6.67" fill="#fff"/>',
+  nl: '<rect width="30" height="6.67" fill="#AE1C28"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><rect y="13.33" width="30" height="6.67" fill="#21468B"/>',
+  tr: '<rect width="30" height="20" fill="#E30A17"/><circle cx="11.5" cy="10" r="5" fill="#fff"/><circle cx="12.8" cy="10" r="4" fill="#E30A17"/><path d="M17.2 10l3.9-1.3-2.4 3.3V8l2.4 3.3z" fill="#fff"/>',
+  cn: '<rect width="30" height="20" fill="#DE2910"/><path d="M6 2.5l1.2 3.6H11L7.9 8.3 9.1 12 6 9.8 2.9 12l1.2-3.7L1 6.1h3.8z" fill="#FFDE00"/>',
+  jp: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#BC002D"/>',
+};
+const FLAG_NAMES = { ua: 'Украина', ru: 'Россия', by: 'Беларусь', pl: 'Польша', de: 'Германия', fr: 'Франция', it: 'Италия', gb: 'Великобритания', us: 'США', ro: 'Румыния', md: 'Молдова', lt: 'Литва', lv: 'Латвия', ee: 'Эстония', fi: 'Финляндия', se: 'Швеция', hu: 'Венгрия', bg: 'Болгария', cz: 'Чехия', at: 'Австрия', nl: 'Нидерланды', tr: 'Турция', cn: 'Китай', jp: 'Япония' };
+const ICON_CHOICES = LABELS.concat(Object.keys(FLAGS).map(k => 'flag:' + k));
+// Значок шаблонної мітки (емодзі або прапор) потрібного розміру
+function _iconGlyph(e, px) {
+  const m = /^flag:([a-z]{2})$/.exec(e || '');
+  if (m && FLAGS[m[1]]) {
+    return `<svg viewBox="0 0 30 20" width="${px}" height="${Math.round(px * 2 / 3)}" style="display:block;border-radius:${Math.max(2, px / 10)}px;" preserveAspectRatio="none">${FLAGS[m[1]]}</svg>`;
+  }
+  return `<span style="font-size:${Math.round(px * 0.82)}px;line-height:1;display:block;">${e || '📍'}</span>`;
+}
 
+// Шаблонна мітка — чиста іконка (емодзі чи прапор) з легкою тінню, без кольорової
+// «шпильки» й обвідки; центр іконки — у точці мітки
 function colorIcon(color, emoji='📍', size=14) {
+  const s = Math.round(size * 1.8 + 4);
   return L.divIcon({
     className: '',
-    html: `<div style="width:${size+14}px;height:${size+14}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:2px solid rgba(255,255,255,0.5);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.5);"><span style="transform:rotate(45deg);font-size:${size-2}px;">${emoji}</span></div>`,
-    iconSize: [size+14, size+14],
-    iconAnchor: [0, size+14],
-    popupAnchor: [7, -(size+14)]
+    html: `<div style="width:${s}px;height:${s}px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.75));">${_iconGlyph(emoji, s)}</div>`,
+    iconSize: [s, s],
+    iconAnchor: [s / 2, s / 2],
+    popupAnchor: [0, -s / 2]
   });
 }
 
@@ -4405,7 +4544,7 @@ function addElementToMap(el, snapColor) {
     const icon = el.photo
       ? photoIcon(el.photo, col, el.iconSize || 40, el.rotation || 0)
       : colorIcon(col, el.emoji || '📍', el.iconSize || 14);
-    layer = L.marker(el.latlng, { icon, draggable: !moveLocked });
+    layer = L.marker(el.latlng, { icon, draggable: !isMoveLocked('marker') });
     // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
     layer.on('dragstart', function() {
       // Редагування старого моменту — попереджаємо; при відмові вертаємо маркер
@@ -4487,7 +4626,7 @@ function addElementToMap(el, snapColor) {
         html: labelHtml,
         iconSize: null, iconAnchor: el.gif ? [(el.gifSize||64)/2, (el.gifSize||64)/2] : [0, 10]
       }),
-      draggable: !moveLocked,
+      draggable: !isMoveLocked('label'),
     });
     // Перетягування тексту
     layer.on('dragend', function(ev) {
@@ -4552,7 +4691,7 @@ function addElementToMap(el, snapColor) {
 
       function _onElMouseDown(e) {
         if (activeTool !== 'select') return;
-        if (moveLocked) return; // drag blocked, but vertex markers still work
+        if (isMoveLocked(el.type)) return; // drag blocked, but vertex markers still work
         // Select first
         selectElement(el.id);
         L.DomEvent.stopPropagation(e);
@@ -4855,7 +4994,7 @@ function finishDrawing(save) {
       type: isLine ? 'line' : 'polygon',
       points: [...drawingPoints],
       name: isLine ? 'Линия' : 'Зона',
-      color: isLine ? DEFAULT_COLOR : NEW_POLY_COLOR, weight: 3, opacity: 0.25, notes: ''
+      color: NEW_POLY_COLOR, weight: 3, opacity: 0.25, notes: ''
     };
     snap.elements.push(el);
     addElementToMap(el, DEFAULT_COLOR);
@@ -4901,7 +5040,7 @@ function _draftColors() {
     if (t) return { line: t.strokeColor || t.color || DEFAULT_COLOR, fill: t.fillColor || t.color || DEFAULT_COLOR };
   }
   // новий полігон — білий (таким і з'явиться), лінія — акцентна
-  return activeTool === 'line' ? { line: '#0a84ff', fill: '#0a84ff' } : { line: NEW_POLY_COLOR, fill: NEW_POLY_COLOR };
+  return { line: NEW_POLY_COLOR, fill: NEW_POLY_COLOR };   // нові полігони й лінії — білі
 }
 function _draftColor() { return _draftColors().line; }
 // Колір тепер показує полігон, а не дію, тож ➖ Вирізати малюємо пунктиром
@@ -5223,12 +5362,30 @@ function uploadMarkerPhoto(elId, input) {
   input.value = '';
 }
 
+// Замок — вікно з перемикачами: що саме не можна перетягувати
 function toggleMoveLock() {
-  moveLocked = !moveLocked;
+  closeFileMenu();
+  document.getElementById('lockDlg')?.remove();
+  const ov = document.createElement('div');
+  ov.className = 'modal-overlay app-confirm';
+  ov.id = 'lockDlg';
+  const row = (k, label) => `<div class="pt-toggle"><span>${label}</span><button class="ios-sw${lockTypes[k] ? ' on' : ''}" data-k="${k}" aria-label="${label}"><i></i></button></div>`;
+  ov.innerHTML = `<div class="modal ac-box"><div class="ac-msg">Блокировка перемещения<div class="lock-sub">Заблокированные объекты не перетаскиваются (вершины — можно)</div></div>
+    ${row('marker', 'Метки и тексты')}${row('polygon', 'Полигоны и круги')}${row('line', 'Линии')}
+    <div class="ac-btns"><button class="btn ac-pri" data-done="1">Готово</button></div></div>`;
+  ov.addEventListener('click', e => {
+    const sw = e.target.closest('.ios-sw');
+    if (sw) { const k = sw.dataset.k; _setLockType(k, !lockTypes[k]); sw.classList.toggle('on', lockTypes[k]); return; }
+    if (e.target.closest('[data-done]') || e.target === ov) ov.remove();
+  });
+  document.body.appendChild(ov);
+}
+function _setLockType(k, on) {
+  lockTypes[k] = !!on;
+  moveLocked = Object.values(lockTypes).some(Boolean);
   _syncLockUI();
-  try { localStorage.setItem('mapchrono_settings', JSON.stringify({ moveLocked })); } catch(e) {}
-  // Re-render to apply/remove draggable on markers
-  renderMapElements();
+  try { localStorage.setItem('mapchrono_settings', JSON.stringify({ moveLocked, lockTypes })); } catch(e) {}
+  renderMapElements();   // маркерам — draggable за новим правилом
   if (selectedElement) selectElement(selectedElement);
 }
 // Блокування: на ПК — кнопка 🔒/🔓 у тулбарі, на телефоні — пункт меню ⋯
@@ -5244,7 +5401,11 @@ function _syncLockUI() {
   const ico = document.getElementById('fmLockIco');
   const sub = document.getElementById('fmLockSub');
   if (ico) ico.innerHTML = moveLocked ? _LOCK_SVG : _UNLOCK_SVG;
-  if (sub) sub.textContent = moveLocked ? 'включено — объекты не тянутся (вершины — да)' : 'выключено — объекты можно перетаскивать';
+  if (sub) {
+    const names = { marker: 'метки', polygon: 'полигоны', line: 'линии' };
+    const on = Object.keys(lockTypes).filter(k => lockTypes[k]).map(k => names[k]);
+    sub.textContent = on.length ? 'не тянутся: ' + on.join(', ') : 'выключено — объекты можно перетаскивать';
+  }
 }
 _syncLockUI();
 
@@ -5285,6 +5446,21 @@ function _polyAt(ll) {
   for (let i = snap.elements.length - 1; i >= 0; i--) if (hit(snap.elements[i])) return snap.elements[i];
   return null;
 }
+// Палець біля вершини полігона (у пікселях екрана) — тоді це робота з точкою, не обрізка
+function _nearVertex(el, e, px) {
+  const mr = map.getContainer().getBoundingClientRect();
+  const x = e.clientX - mr.left, y = e.clientY - mr.top;
+  const rings = [];
+  const walk = a => { if (!Array.isArray(a)) return; if (typeof a[0] === 'number') rings.push(a); else a.forEach(walk); };
+  walk(el.points); walk(el.holes); walk(el.parts);
+  const b = map.getBounds().pad(0.05);
+  for (const p of rings) {
+    if (!b.contains([p[0], p[1]])) continue;
+    const c = map.latLngToContainerPoint([p[0], p[1]]);
+    if (Math.abs(c.x - x) < px && Math.abs(c.y - y) < px) return true;
+  }
+  return false;
+}
 (function _trimHoldInit() {
   const box = map.getContainer();
   let lp = null;
@@ -5292,8 +5468,12 @@ function _polyAt(ll) {
   box.addEventListener('pointerdown', e => {
     cancel();
     if (!trimHold || activeTool !== 'select' || e.button > 0 || (e.isPrimary === false)) return;
+    // точки/ручки полігона — це маркери: їх затискання (видалення, перетягування) не чіпаємо
+    if (e.target.closest && e.target.closest('.leaflet-marker-icon')) return;
     const el = _polyAt(map.mouseEventToLatLng(e));
-    if (!el) return;
+    // лише вибраний полігон: спершу тап — вибрати, потім затиснути — обрізати
+    if (!el || el.id !== selectedElement) return;
+    if (_nearVertex(el, e, 26)) return;
     lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
       lp = null;
       if (selectedElement !== el.id) selectElement(el.id);
@@ -5766,7 +5946,7 @@ function renderRightPanel() {
       typeSpecific = `
         <div class="form-group">
           <label class="form-label">ИКОНКА</label>
-          <div class="color-row">${LABELS.map(lbl=>`<div class="color-swatch${!hasPhoto && lbl===el.emoji?' selected':''}" style="background:var(--surface);font-size:14px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);" onclick="updateElProp('${el.id}','emoji','${lbl}');updateElProp('${el.id}','photo',null)">${lbl}</div>`).join('')}</div>
+          <div class="color-row">${ICON_CHOICES.map(lbl=>`<div class="color-swatch${!hasPhoto && lbl===el.emoji?' selected':''}" title="${lbl.startsWith('flag:') ? FLAG_NAMES[lbl.slice(5)] || '' : ''}" style="background:var(--surface);display:flex;align-items:center;justify-content:center;border:1px solid var(--border);" onclick="updateElProp('${el.id}','emoji','${lbl}');updateElProp('${el.id}','photo',null)">${_iconGlyph(lbl, 18)}</div>`).join('')}</div>
         </div>
         <div class="form-group">
           <label class="form-label" style="display:flex;align-items:center;justify-content:space-between;">
@@ -5958,7 +6138,7 @@ function renderRightPanel() {
       : (snap ? snap.elements.filter(e => e.type !== 'boundary') : []);
     if (!items.length) {
       const emptyTxt = isBoundaryTab
-        ? 'Нет границ.<br>Добавьте кнопкой «Границы населённых пунктов» в панели инструментов.<br>Они показываются на всех моментах.'
+        ? 'Нет границ.<br>Добавьте кнопкой «Поиск» в панели инструментов.<br>Они показываются на всех моментах.'
         : 'Нет элементов<br>в этом снимке';
       content.innerHTML = `<div class="empty-state" style="margin-top:40px;"><div class="empty-icon">${isBoundaryTab?'':''}</div><div class="empty-text">${emptyTxt}</div></div>`;
       return;
@@ -6035,6 +6215,11 @@ function _elAreaKm2(el) {
 }
 // Площа — на місці колишнього поля «Название», без синього акценту
 function elAreaRowHtml(el) {
+  if (el.type === 'line' && Array.isArray(el.points) && el.points.length > 1) {
+    let m = 0;
+    for (let i = 1; i < el.points.length; i++) m += map.distance(el.points[i - 1], el.points[i]);
+    return `<div class="area-row"><span>Длина</span><b>${formatDist(m)}</b></div>`;
+  }
   const a = _elAreaKm2(el);
   return a > 0 ? `<div class="area-row"><span>Площадь</span><b>${formatArea(a)}</b></div>` : '';
 }
@@ -7049,7 +7234,7 @@ function saveNow() {
       return;
     }
     saveMapData(activeMapId, state);
-    localStorage.setItem('mapchrono_settings', JSON.stringify({ moveLocked }));
+    localStorage.setItem('mapchrono_settings', JSON.stringify({ moveLocked, lockTypes }));
     if (meta) {
       meta.name = state.mapName || 'Без названия';
       meta.snapCount = state.snapshots ? state.snapshots.length : 0;
@@ -7113,7 +7298,13 @@ async function loadState() {
     const rawSettings = localStorage.getItem('mapchrono_settings');
     if (rawSettings) {
       const settings = JSON.parse(rawSettings);
-      if (settings.moveLocked) {
+      if (settings.lockTypes) {
+        Object.keys(lockTypes).forEach(k => { lockTypes[k] = !!settings.lockTypes[k]; });
+        moveLocked = Object.values(lockTypes).some(Boolean);
+        _syncLockUI();
+      } else if (settings.moveLocked) {
+        // старе налаштування «блокувати все»
+        Object.keys(lockTypes).forEach(k => { lockTypes[k] = true; });
         moveLocked = true;
         _syncLockUI();
       }
@@ -9574,7 +9765,7 @@ function renderMobProps() {
   let typeSpecific = '';
   if (el.type === 'marker') {
     typeSpecific = `<div class="form-group"><label class="form-label">ИКОНКА</label>
-      <div class="color-row">${LABELS.map(lbl=>`<div class="color-swatch${!el.photo && lbl===el.emoji?' selected':''}" style="background:var(--surface);font-size:16px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);" onclick="updateElProp('${el.id}','emoji','${lbl}');updateElProp('${el.id}','photo',null)">${lbl}</div>`).join('')}</div></div>
+      <div class="color-row">${ICON_CHOICES.map(lbl=>`<div class="color-swatch${!el.photo && lbl===el.emoji?' selected':''}" style="background:var(--surface);display:flex;align-items:center;justify-content:center;border:1px solid var(--border);" onclick="updateElProp('${el.id}','emoji','${lbl}');updateElProp('${el.id}','photo',null)">${_iconGlyph(lbl, 20)}</div>`).join('')}</div></div>
       <div class="form-group">
         <label class="form-label" style="display:flex;align-items:center;justify-content:space-between;">
           ФОТО МАРКЕРА
@@ -10766,6 +10957,7 @@ function toggleBoundarySearch() {
   } else {
     panel.classList.add('open');
     if (btn) btn.classList.add('active');
+    document.getElementById('mobSearchBtn')?.classList.add('active');
     _floatify(panel, 'bsearch');
     document.getElementById('bsInput').focus();
   }
@@ -10776,6 +10968,7 @@ function closeBoundarySearch() {
   const btn = document.getElementById('tool-boundary');
   panel.classList.remove('open');
   if (btn) btn.classList.remove('active');
+  document.getElementById('mobSearchBtn')?.classList.remove('active');
 }
 
 function onBsInput() {
