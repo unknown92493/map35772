@@ -2081,6 +2081,10 @@
     font-size: 11px; line-height: 1.5; color: var(--text3); }
   .bm-gkey .btn { margin-top: 6px; }
 
+  /* Тумблер у пункті меню */
+  .file-menu-item .fm-sw { margin-left: auto; align-self: center; flex-shrink: 0; pointer-events: none; display: inline-block; }
+  .file-menu-item.on .fm-ico { background: none; color: inherit; }
+
   /* Затискання ‹ ›: кільце заповнюється за 0.45 с, потім — перший / останній момент */
   @property --hold { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
   @keyframes holdRing { from { --hold: 0%; } to { --hold: 100%; } }
@@ -5449,7 +5453,13 @@ function _syncTrimUI() {
   const sub = document.getElementById('fmTrimSub');
   if (sub) sub.textContent = trimHold ? 'включено — зажмите полигон, остальные обрежутся по нему' : 'выключено';
   const it = document.getElementById('fmTrimItem');
-  if (it) it.classList.toggle('on', trimHold);
+  if (it) {
+    it.classList.toggle('on', trimHold);
+    // тумблер праворуч у пункті меню
+    let sw = it.querySelector('.ios-sw');
+    if (!sw) { sw = document.createElement('span'); sw.className = 'ios-sw fm-sw'; sw.innerHTML = '<i></i>'; it.appendChild(sw); }
+    sw.classList.toggle('on', trimHold);
+  }
   const tb = document.getElementById('tool-trimhold');
   if (tb) {
     tb.classList.toggle('active', trimHold);
@@ -5497,17 +5507,19 @@ function _nearVertex(el, e, px) {
     // точки/ручки полігона — це маркери: їх затискання (видалення, перетягування) не чіпаємо
     if (e.target.closest && e.target.closest('.leaflet-marker-icon')) return;
     const el = _polyAt(map.mouseEventToLatLng(e));
-    // лише вибраний полігон: спершу тап — вибрати, потім затиснути — обрізати
-    if (!el || el.id !== selectedElement) return;
-    if (_nearVertex(el, e, 26)) return;
+    if (!el) return;
+    // будь-який полігон, вибраний чи ні; у вибраного точки (вершини) не чіпаємо
+    if (el.id === selectedElement && _nearVertex(el, e, 26)) return;
+    const wasSel = selectedElement;
     lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
       lp = null;
-      if (selectedElement !== el.id) selectElement(el.id);
-      _suppressNextClick('#map');          // відпускання пальця — не клік (не знімати виділення)
+      _suppressNextClick('#map');          // відпускання пальця — не клік
       if (navigator.vibrate) navigator.vibrate(12);
-      trimOthersBySelected();
+      trimOthersBySelected(el.id);
+      // після обрізки нічого не виділяємо (дотик міг виділити полігон — повертаємо як було)
+      if (selectedElement !== wasSel) selectElement(wasSel || null);
     }, 550) };
-  });
+  }, true);
   box.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancel(); });
   ['pointerup', 'pointercancel'].forEach(t => box.addEventListener(t, cancel));
 })();
@@ -10352,11 +10364,12 @@ function _applyParts(snap, el, parts, op) {
 // цілком, отримує дірку; розрізаний навпіл лишається одним полігоном з кількох
 // частин (анклавів).
 // Приховані полігони не чіпаємо. Усе разом — один крок ↩.
-function trimOthersBySelected() {
+// cutId — по якому полігону різати (затискання); без нього — по вибраному
+function trimOthersBySelected(cutId) {
   if (!window.turf) { toast('Turf.js не загружена', 'err'); return; }
   const snap = getCurrentSnap();
   if (!snap) { toast('Сначала выберите момент времени!', 'warn'); return; }
-  const cutter = selectedElement ? findEl(selectedElement) : null;
+  const cutter = cutId ? findEl(cutId) : (selectedElement ? findEl(selectedElement) : null);
   if (!cutter || (cutter.type !== 'polygon' && cutter.type !== 'boundary')) {
     toast('Сначала выберите полигон — остальные обрежутся по его границе', 'warn');
     return;
@@ -11629,6 +11642,8 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   html.mm .modal-footer .btn { border-radius: 20px !important; padding: 10px 18px !important; }
   /* без кнопки копіювання: новий момент — потягнути дату вправо */
   html.mm .copy-pill { display: none !important; }
+  .mm-editbtn { display: none !important; }
+  html.mm-editbtn-on .mm-editbtn { display: flex !important; }
   html.mm #nextSnap.mm-plus { background: #1a73e8 !important; color: #fff !important; opacity: 1 !important; }
   html.mm #nextSnap.mm-plus .ico { stroke-width: 2.4; }
   /* «1/2» — по центру над датою, а не збоку */
@@ -11740,10 +11755,12 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     const PLUS = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
     const isLast = () => { const n = state.snapshots.length; return n > 0 && state.snapshots[n - 1].id === state.currentSnapId; };
     function syncNext() {
-      const last = isLast();
+      const last = isLast(), was = nx.classList.contains('mm-plus');
+      if (last) { nx.disabled = false; nx.title = 'Новый следующий момент'; }
+      else nx.title = 'Следующий момент (→)';
+      if (last === was) return;
       nx.classList.toggle('mm-plus', last);
-      if (last) { nx.disabled = false; if (nx.innerHTML !== PLUS) nx.innerHTML = PLUS; nx.title = 'Следующий момент'; }
-      else if (nx.innerHTML === PLUS) { nx.innerHTML = ARROW; nx.title = 'Следующий момент (→)'; }
+      nx.innerHTML = last ? PLUS : ARROW;
     }
     const _usb = updateSnapBadge;
     updateSnapBadge = function () { _usb.apply(this, arguments); syncNext(); };
@@ -11868,7 +11885,7 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
       <div class="mm-grp mm-glass"><button data-a="undo" title="Отменить">${I.undo}</button><button data-a="redo" title="Повторить">${I.redo}</button></div>
       <div class="mm-grp mm-glass"><button data-a="select" title="Выбор">${I.hand}</button><button data-a="marker" title="Маркер">${I.pin}</button><button data-a="shape" title="Линия или фигура">${I.shape}</button></div>
       <div class="mm-grp mm-glass"><button data-a="newterr" title="Новые территории">${I.spark}</button></div>
-      <div class="mm-grp mm-glass"><button data-a="ruler" title="Линейка">${I.ruler}</button></div>
+      <div class="mm-grp mm-glass"><button data-a="ruler" title="Линейка">${I.ruler}</button><button data-a="edit" class="mm-editbtn" title="Правка выбранного">${I.pencil}</button></div>
     </div>
     <button class="mm-legend mm-glass" id="mmLegend">${I.list}<span>ОБОЗНАЧЕНИЯ</span></button>`;
   document.body.appendChild(top);
@@ -11896,6 +11913,7 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     select: () => toolClick('select'), marker: () => toolClick('marker'),
     newterr: () => toggleNewTerrBtn(), ruler: () => toolClick('ruler'),
     shape: btn => toggleShapeMenu(btn),
+    edit: () => { if (selectedElement) showCard(selectedElement); else toast('Сначала выберите объект на карте', 'warn'); },
   };
   top.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => act[b.dataset.a](b)));
   function toggleShapeMenu(btn) {
@@ -12115,12 +12133,42 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     else if (l.getLatLng) map.setView(l.getLatLng(), Math.max(map.getZoom(), 9));
     selectElement(id);
   }
+  // Режим «Правка кнопкой»: увімкнено — картка не вискакує сама, її відкриває олівець праворуч
+  // від лінійки; вимкнено — картка-пузир при виборі об'єкта (як у My Maps)
+  let editBtnMode = false;
+  try { editBtnMode = localStorage.getItem('mapchrono_mm_editbtn') === '1'; } catch (e) {}
+  function syncEditMode() {
+    document.documentElement.classList.toggle('mm-editbtn-on', editBtnMode);
+    const it = document.getElementById('fmEditItem');
+    if (it) it.querySelector('.ios-sw').classList.toggle('on', editBtnMode);
+    const b = top.querySelector('[data-a="edit"]');
+    if (b) b.disabled = !selectedElement;
+  }
+  (function () {
+    const trim = document.getElementById('fmTrimItem');
+    if (!trim) return;
+    const it = document.createElement('button');
+    it.className = 'file-menu-item mob-only';
+    it.id = 'fmEditItem';
+    it.innerHTML = `<span class="fm-ico">${I.pencil}</span><span><b>Правка кнопкой</b></span><span class="ios-sw fm-sw"><i></i></span>`;
+    it.addEventListener('click', () => {
+      editBtnMode = !editBtnMode;
+      try { localStorage.setItem('mapchrono_mm_editbtn', editBtnMode ? '1' : '0'); } catch (e) {}
+      if (editBtnMode) hideCard(); else if (selectedElement) showCard(selectedElement);
+      syncEditMode();
+    });
+    trim.after(it);
+  })();
+  syncEditMode();
   // Виділення ↔ картка
   const _selOrig = selectElement;
   selectElement = function (id) {
     _selOrig.apply(this, arguments);
+    syncEditMode();
     if (activeTool !== 'select') return;
-    if (id) showCard(id, card && card._mmId === id && card.isOpen()); else hideCard();
+    if (!id) { hideCard(); return; }
+    if (editBtnMode) { if (card && card.isOpen() && card._mmId !== id) hideCard(); return; }
+    showCard(id, card && card._mmId === id && card.isOpen());
   };
   // Дії в картці
   document.addEventListener('click', e => {
@@ -12140,7 +12188,7 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     const k = c.dataset.c;
     if (k === 'style') { if (styleBox.classList.contains('show')) closeStyle(); else openStyle(id); }
     else if (k === 'sclose') { closeStyle(); }
-    else if (k === 'close') { selectElement(null); hideCard(); }
+    else if (k === 'close') { hideCard(); }   // виділення лишається
     else if (k === 'edit') { closeStyle(); cardMode = 'edit'; showCard(id, true); setTimeout(() => document.getElementById('mmcName')?.focus(), 50); }
     else if (k === 'back' || k === 'cancel') { cardMode = 'view'; showCard(id, true); }
     else if (k === 'save') {
