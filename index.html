@@ -2081,6 +2081,18 @@
     font-size: 11px; line-height: 1.5; color: var(--text3); }
   .bm-gkey .btn { margin-top: 6px; }
 
+  /* Затискання ‹ ›: кільце заповнюється за 0.45 с, потім — перший / останній момент */
+  @property --hold { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+  @keyframes holdRing { from { --hold: 0%; } to { --hold: 100%; } }
+  .snap-nav-btn { position: relative; }
+  .snap-nav-btn.holding::after {
+    content: ''; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(var(--accent) var(--hold), transparent 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+    animation: holdRing 0.45s linear forwards;
+  }
+
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
     body.sheet-open .draft-bar, body.sheet-open .ruler-total-bar, body.sheet-open #ntSummaryWidget { visibility: hidden !important; }
@@ -3180,9 +3192,11 @@ const GOOGLE_DARK = [
 ];
 
 const BASEMAPS = {
-  gHybrid: { name: 'Google: спутник + подписи', hint: 'как гибрид в Google Maps', google: 'hybrid', bg: '#1f2a1e' },
-  gSat:    { name: 'Google: спутник', hint: 'чистые снимки Google', google: 'satellite', bg: '#1f2a1e' },
-  gMap:    { name: 'Google: карта', hint: 'обычная карта Google', google: 'roadmap', bg: '#e9e5dc' },
+  // under — підкладка ПІД картою Google: поки Google догружає шматок після зуму, видно схожий
+  // знімок Esri, а не голе тло (раніше на мить блимав зелений фон)
+  gHybrid: { name: 'Google: спутник + подписи', hint: 'как гибрид в Google Maps', google: 'hybrid', bg: '#1f2a1e', under: 'esri' },
+  gSat:    { name: 'Google: спутник', hint: 'чистые снимки Google', google: 'satellite', bg: '#1f2a1e', under: 'esri' },
+  gMap:    { name: 'Google: карта', hint: 'обычная карта Google', google: 'roadmap', bg: '#f5f3ee' },
   gDark:   { name: 'Google: тёмная', hint: 'карта Google в тёмном стиле', google: 'roadmap', styles: GOOGLE_DARK, bg: '#1d2026' },
   hybrid:  { name: 'Спутник + границы', hint: 'белые границы, как в My Maps',
              url: ESRI_IMAGERY, opts: ESRI_OPTS, bg: '#111',
@@ -3222,6 +3236,7 @@ function setBasemap(key, save) {
   _overlayTileLayers.forEach(l => map.removeLayer(l));
   _overlayTileLayers = [];
   if (bm.google) {
+    if (bm.under === 'esri') _overlayTileLayers.push(L.tileLayer(ESRI_IMAGERY, Object.assign({}, ESRI_OPTS, { zIndex: 0 })).addTo(map));
     _currentBasemap = key;
     document.getElementById('map').style.background = bm.bg;
     if (save !== false) localStorage.setItem('mapchrono_basemap', key);
@@ -3929,11 +3944,16 @@ function _snapGesturesInit() {
     const btn = document.getElementById(id);
     if (!btn) return;
     let t = null;
-    const cancel = () => { clearTimeout(t); t = null; };
+    // кільце по краю кнопки заповнюється, поки тримаєш; замкнулось — перехід
+    const cancel = () => { clearTimeout(t); t = null; btn.classList.remove('holding'); };
     btn.addEventListener('pointerdown', () => {
       cancel();
+      if (btn.disabled || btn.classList.contains('mm-plus')) return;
+      void btn.offsetWidth;   // перезапустити анімацію кільця
+      btn.classList.add('holding');
       t = setTimeout(() => {
         t = null;
+        btn.classList.remove('holding');
         const s = toLast ? state.snapshots[state.snapshots.length - 1] : state.snapshots[0];
         if (s && s.id !== state.currentSnapId) selectSnapshot(s.id);
         _suppressNextClick('#' + id);
@@ -11609,16 +11629,10 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   html.mm .modal-footer .btn { border-radius: 20px !important; padding: 10px 18px !important; }
   /* без кнопки копіювання: новий момент — потягнути дату вправо */
   html.mm .copy-pill { display: none !important; }
-  html.mm .map-snap-badge { position: relative; }
-  .mm-up-arrow { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff;
-    opacity: 0; transform: translateY(6px); transition: opacity 0.15s, transform 0.2s; pointer-events: none; }
-  .mm-up-arrow .ico { width: 26px; height: 26px; stroke-width: 2.4; }
-  html.mm .map-snap-badge.mm-up { background: #1a73e8 !important; border-color: #1a73e8 !important; }
-  .map-snap-badge.mm-up .mm-up-arrow { opacity: 1; transform: none; }
-  .map-snap-badge .snap-badge-mid { transition: opacity 0.15s; }
-  .map-snap-badge.mm-up .snap-badge-mid { opacity: 0; }
-  html.mm .map-bottom .nav-pill { transition: opacity 0.2s, transform 0.2s; }
-  html.mm .map-bottom.mm-pulling .nav-pill { opacity: 0; transform: scale(0.85); pointer-events: none; }
+  html.mm #nextSnap.mm-plus { background: #1a73e8 !important; color: #fff !important; opacity: 1 !important; }
+  html.mm #nextSnap.mm-plus .ico { stroke-width: 2.4; }
+  /* «1/2» — по центру над датою, а не збоку */
+  html.mm .snap-badge-date .snap-seq { left: 50% !important; right: auto !important; top: -11px !important; transform: translateX(-50%); }
   /* вікно «Следующий момент» */
   .mm-next-box .modal-title { margin-bottom: 12px !important; }
   .mm-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px;
@@ -11718,69 +11732,29 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   // Ключа Google ще немає — просимо його (до того — звичайна підкладка)
   if (!googleKey()) setTimeout(() => askGoogleKey(), 700);
 
-  // ── «Следующий момент»: легенько потягнути (або швидко змахнути) пузир з датою ВГОРУ ──
-  // Тримаєш палець — пузир лишається нагорі, синіє зі стрілкою ↑, «назад/вперед» зникають;
-  // відпустив — вікно. Горизонтальний свайп по даті, як і раніше, гортає моменти.
+  // ── «Следующий момент»: на останньому моменті кнопка «›» стає «+» ──
   (function () {
-    const badge = document.getElementById('snapBadge');
-    const mid = badge && badge.querySelector('.snap-badge-mid');
-    const bottom = badge && badge.parentElement;
-    if (!badge || !mid) return;
-    const arrow = document.createElement('div');
-    arrow.className = 'mm-up-arrow';
-    arrow.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
-    badge.appendChild(arrow);
-    const ARM = 22;   // стільки пікселів угору досить
-    let x0 = null, y0 = null, t0 = 0, mode = null, armed = false, dy = 0;
-    const setVisual = () => {
-      const up = Math.max(0, -dy);
-      badge.style.transform = armed ? 'translateY(-16px)' : `translateY(${-Math.min(16, up * 0.7)}px)`;
-      badge.classList.toggle('mm-up', armed);
-      bottom.classList.toggle('mm-pulling', armed);
-    };
-    const reset = () => {
-      badge.style.transition = 'transform 0.28s cubic-bezier(0.3,1.3,0.5,1), background 0.2s';
-      badge.style.transform = '';
-      badge.classList.remove('mm-up');
-      bottom.classList.remove('mm-pulling');
-      setTimeout(() => { badge.style.transition = ''; }, 300);
-    };
-    const start = (x, y) => { x0 = x; y0 = y; t0 = Date.now(); mode = null; armed = false; dy = 0; badge.style.transition = 'transform 0.12s ease-out, background 0.2s'; };
-    // true — рух забрали собі (вертикальний), стандартний свайп не чіпає
-    const move = (x, y) => {
-      if (x0 == null || !state.snapshots.length) return false;
-      const dx = x - x0;
-      dy = y - y0;
-      if (!mode) {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return false;
-        mode = (dy < 0 && Math.abs(dy) > Math.abs(dx)) ? 'up' : 'h';
-      }
-      if (mode !== 'up') return false;
-      armed = dy <= -ARM;
-      setVisual();
-      return true;
-    };
-    const end = () => {
-      if (x0 == null) return;
-      const fast = mode === 'up' && dy < -10 && Date.now() - t0 < 260;   // швидкий змах угору
-      const go = mode === 'up' && (armed || fast);
-      const was = mode;
-      x0 = null; mode = null;
-      reset();
-      if (was === 'up') _suppressNextClick('.snap-badge-mid');
-      if (go) { const s = getCurrentSnap(); if (s) openNextMoment(s.id); }
-    };
-    // capture на батьківському елементі — спрацьовує раніше за стандартний свайп по даті
-    badge.addEventListener('touchstart', e => { if (e.touches.length === 1 && e.target.closest('.snap-badge-mid')) start(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true, capture: true });
-    badge.addEventListener('touchmove', e => {
-      if (move(e.touches[0].clientX, e.touches[0].clientY)) { e.preventDefault(); e.stopPropagation(); }
-    }, { passive: false, capture: true });
-    badge.addEventListener('touchend', end, { capture: true });
-    badge.addEventListener('touchcancel', () => { x0 = null; mode = null; reset(); }, { capture: true });
-    // мишею на ПК — те саме
-    badge.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.target.closest('.snap-badge-mid')) start(e.clientX, e.clientY); }, true);
-    window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && move(e.clientX, e.clientY)) e.stopPropagation(); }, true);
-    window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') end(); }, true);
+    const nx = document.getElementById('nextSnap');
+    if (!nx) return;
+    const ARROW = nx.innerHTML;
+    const PLUS = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+    const isLast = () => { const n = state.snapshots.length; return n > 0 && state.snapshots[n - 1].id === state.currentSnapId; };
+    function syncNext() {
+      const last = isLast();
+      nx.classList.toggle('mm-plus', last);
+      if (last) { nx.disabled = false; if (nx.innerHTML !== PLUS) nx.innerHTML = PLUS; nx.title = 'Следующий момент'; }
+      else if (nx.innerHTML === PLUS) { nx.innerHTML = ARROW; nx.title = 'Следующий момент (→)'; }
+    }
+    const _usb = updateSnapBadge;
+    updateSnapBadge = function () { _usb.apply(this, arguments); syncNext(); };
+    // на «+» — вікно нового моменту замість переходу
+    nx.addEventListener('click', e => {
+      if (!nx.classList.contains('mm-plus')) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const s = getCurrentSnap();
+      if (s) openNextMoment(s.id);
+    }, true);
+    syncNext();
   })();
 
   // ── Вікно «Следующий момент»: по центру; гортається «Следующий день» ↔ «Своя дата»
