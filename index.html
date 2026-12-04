@@ -11706,10 +11706,8 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   fab.addEventListener('click', () => homeCreateMap());
   document.getElementById('mapsHome')?.appendChild(fab);
 
-  // ── Карта за замовчуванням — біла Google (свій ключ власника; обмежений його сайтом) ──
-  const MM_GKEY = 'AIzaSyDdMcoPBo0Uuw_9UNXDtJTptexwyCF6Bx4';
-  const _gkOrig = googleKey;
-  googleKey = function () { return _gkOrig() || MM_GKEY; };
+  // ── Карта за замовчуванням — біла Google. Ключ у код НЕ вшиваємо (GitHub і боти
+  //    сканують репозиторії): він лише в браузері, і без нього прототип його попросить ──
   // У прототипі вибір підкладки — свій (не чіпає вибір в основному MapChrono)
   const _sbOrig = setBasemap;
   setBasemap = function (key, save) {
@@ -11717,6 +11715,8 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     if (save !== false) { try { localStorage.setItem('mapchrono_mm_basemap', _currentBasemap); } catch (e) {} }
   };
   try { setBasemap(localStorage.getItem('mapchrono_mm_basemap') || 'gMap', false); } catch (e) {}
+  // Ключа Google ще немає — просимо його (до того — звичайна підкладка)
+  if (!googleKey()) setTimeout(() => askGoogleKey(), 700);
 
   // ── «Следующий момент»: легенько потягнути (або швидко змахнути) пузир з датою ВГОРУ ──
   // Тримаєш палець — пузир лишається нагорі, синіє зі стрілкою ↑, «назад/вперед» зникають;
