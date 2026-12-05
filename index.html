@@ -11509,17 +11509,6 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     background: rgba(255,255,255,0.1); color: var(--text); }
   .mmc-btns button.pri { background: #fff; color: #000; }
   .mmc-style-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font: 600 13px var(--font-head); color: var(--text2); }
-  #mmStyle { position: fixed; z-index: 960; left: 50%; transform: translateX(-50%) translateY(8px); width: min(340px, calc(100vw - 24px));
-    top: calc(170px + env(safe-area-inset-top, 0px)); border-radius: 20px; padding: 14px 16px 12px; opacity: 0; pointer-events: none;
-    transition: opacity 0.15s, transform 0.15s; box-sizing: border-box; }
-  #mmStyle.show { opacity: 1; pointer-events: auto; transform: translateX(-50%); }
-  #mmStyle .color-row { display: grid !important; grid-template-columns: repeat(10, 1fr); gap: 5px; max-height: 150px; overflow-y: auto; }
-  #mmStyle .color-swatch { width: auto !important; height: auto !important; aspect-ratio: 1; border-radius: 6px !important; transform: none !important; }
-  #mmStyle .color-swatch.selected { outline: 2px solid var(--text); outline-offset: 1px; }
-  #mmStyle .color-swatch.color-add { display: flex; align-items: center; justify-content: center; font-size: 13px; position: relative; }
-  #mmStyle .mmc-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--text2); }
-  #mmStyle input[type=range] { width: 100%; }
-  #mmStyle .mmc-more { display: block; width: 100%; margin-top: 12px; height: 38px; border-radius: 12px; border: 0; background: #f1f3f4; color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
   .mmc-st { padding: 12px 14px 12px; }
   .mmc-st .mmc-style-h { margin-bottom: 8px; }
   .mmc-st .color-row { display: grid !important; grid-template-columns: repeat(10, 1fr); gap: 4px; max-height: 58px !important; overflow-y: auto; margin-bottom: 6px; }
@@ -11935,7 +11924,8 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
     select: () => toolClick('select'), marker: () => toolClick('marker'),
     newterr: () => toggleNewTerrBtn(), ruler: () => toolClick('ruler'),
     shape: btn => toggleShapeMenu(btn),
-    edit: () => { if (selectedElement) showCard(selectedElement); else toast('Сначала выберите объект на карте', 'warn'); },
+    // «Правка кнопкой»: олівець одразу відкриває повні налаштування вибраного об'єкта
+    edit: () => { if (selectedElement) openAdvanced(selectedElement); else toast('Сначала выберите объект на карте', 'warn'); },
   };
   top.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => act[b.dataset.a](b)));
   function toggleShapeMenu(btn) {
