@@ -2097,6 +2097,10 @@
     animation: holdRing 0.45s linear forwards;
   }
 
+  .pt-pair { display: flex; gap: 10px; margin-bottom: 4px; }
+  .pt-pair .pt-toggle { flex: 1; padding: 8px 10px; border-radius: 14px; background: rgba(255,255,255,0.05); margin-bottom: 10px; }
+  html.mm .pt-pair .pt-toggle { background: #f1f3f4; }
+
   /* Плаваючі панелі ховаються, поки відкрита шторка на телефоні — не налазять на неї */
   @media (max-width: 768px) {
     body.sheet-open .draft-bar, body.sheet-open .ruler-total-bar, body.sheet-open #ntSummaryWidget { visibility: hidden !important; }
@@ -6326,7 +6330,9 @@ function polyStyleHtml(el, word) {
       ${op('ПРОЗРАЧНОСТЬ', pct(el.strokeOpacity ?? 1), `updateElProp('${id}','strokeOpacity',this.value/100)`)}
       ${weight}</div>`;
   } else {
-    body = `<div class="form-group"><label class="form-label">ЦВЕТ <span class="form-sub">заливка и обводка</span></label>${paletteHtml(id, 'color', _elAllColor(el))}</div>
+    // «Всё»: увімкнути / вимкнути заливку й обводку — тут же, без переходу на вкладки
+    body = `<div class="pt-pair">${sw('Заливка', fillOn, `setFillOn('${id}',${!fillOn})`)}${sw('Обводка', strokeOn, `updateElProp('${id}','strokeOff',${strokeOn})`)}</div>
+      <div class="form-group"><label class="form-label">ЦВЕТ <span class="form-sub">заливка и обводка</span></label>${paletteHtml(id, 'color', _elAllColor(el))}</div>
       ${op('ПРОЗРАЧНОСТЬ <span class="form-sub">заливка и обводка</span>', pct(el.opacity ?? 0.25), `setOpacityAll('${id}',this.value/100)`)}
       ${weight}
       ${zoomVisHtml(el, word)}`;
@@ -11514,6 +11520,22 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   #mmStyle .mmc-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--text2); }
   #mmStyle input[type=range] { width: 100%; }
   #mmStyle .mmc-more { display: block; width: 100%; margin-top: 12px; height: 38px; border-radius: 12px; border: 0; background: #f1f3f4; color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
+  .mmc-st { padding: 12px 14px 12px; }
+  .mmc-st .mmc-style-h { margin-bottom: 8px; }
+  .mmc-st .color-row { display: grid !important; grid-template-columns: repeat(10, 1fr); gap: 4px; max-height: 58px !important; overflow-y: auto; margin-bottom: 6px; }
+  .mmc-st .color-swatch { width: auto !important; height: auto !important; aspect-ratio: 1; border-radius: 6px !important; transform: none !important; }
+  .mmc-st .color-swatch.selected { outline: 2px solid var(--text); outline-offset: 1px; }
+  .mmc-st .color-swatch.color-add { display: flex; align-items: center; justify-content: center; font-size: 12px; position: relative; }
+  .mmc-sec { padding: 6px 0 2px; border-top: 1px solid rgba(0,0,0,0.06); }
+  .mmc-sec-h { display: flex; align-items: center; justify-content: space-between; font: 600 14px var(--font-head); color: var(--text); margin-bottom: 2px; }
+  .mmc-sec .ios-sw { width: 42px; height: 26px; border-radius: 13px; }
+  .mmc-sec .ios-sw i { width: 22px; height: 22px; }
+  .mmc-sec .ios-sw.on i { transform: translateX(16px); }
+  .mmc-sec.off .mmc-sl { opacity: 0.35; pointer-events: none; }
+  .mmc-sl { display: flex; align-items: center; gap: 10px; height: 30px; }
+  .mmc-sl input[type=range] { flex: 1; }
+  .mmc-val { flex-shrink: 0; min-width: 44px; text-align: right; font: 600 13px var(--font-head); color: var(--text2); font-variant-numeric: tabular-nums; }
+  .mmc-st .mmc-more { margin-top: 8px !important; }
   /* Палітра в картці — дрібна, як у My Maps; зайве гортається всередині, картка не росте */
   .mmc .color-row { gap: 4px; max-height: 118px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .mmc .color-swatch { width: 25px !important; height: 25px !important; min-width: 0 !important; border-radius: 7px !important; flex: 0 0 auto; }
@@ -12067,19 +12089,7 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
       <input id="mmcName" value="${escHtml(el.name || '')}" placeholder="Название">
       <textarea id="mmcNotes" placeholder="Описание">${escHtml(el.notes || '')}</textarea>
       <div class="mmc-btns"><button class="pri" data-c="save">Сохранить</button><button data-c="cancel">Отмена</button></div></div>`;
-    if (false) {
-      const op = Math.round((el.opacity ?? 0.25) * 100), w = el.weight ?? (el.type === 'line' ? 3 : 2);
-      let body = '';
-      if (el.type === 'marker') {
-        body = `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>`;
-      } else {
-        body = `${paletteHtml(el.id, 'color', el.type === 'line' || el.type === 'label' ? (el.color || '') : _elAllColor(el))}
-          ${el.type === 'line' || el.type === 'label' ? '' : `<div class="mmc-lbl">Прозрачность</div><input type="range" min="0" max="100" value="${op}" data-r="opacity">`}
-          ${el.type === 'label' ? '' : `<div class="mmc-lbl">Ширина границы</div><input type="range" min="0.5" max="12" step="0.5" value="${w}" data-r="weight">`}`;
-      }
-      return `<div class="mmc"><div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Цвет'}<button class="mmd-icon" data-c="back" aria-label="Назад">✕</button></div>${body}
-        <button class="mmc-more" data-c="all">Все настройки</button></div>`;
-    }
+    if (cardMode === 'style') return `<div class="mmc mmc-st">${styleBody(el)}</div>`;
     const nm = (el.name || '').trim();
     return `<div class="mmc">
       <div class="mmc-head"><div class="mmc-title${nm ? '' : ' empty'}">${nm ? escHtml(nm) : 'Без названия'}</div>
@@ -12088,25 +12098,37 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
       <div class="mmc-foot"><div class="mmc-stats">${stats(el)}</div>
         <div class="mmc-acts"><button data-c="style" aria-label="Стиль">${I.bucket}</button><button data-c="edit" aria-label="Изменить">${I.pencil}</button><button class="danger" data-c="del" aria-label="Удалить">${I.trash}</button></div></div></div>`;
   }
-  // ── Віконце стилю (ведро): окремо поверх карти, як у My Maps — картка лишається як є ──
-  const styleBox = document.createElement('div');
-  styleBox.id = 'mmStyle';
-  styleBox.className = 'mm-glass';
-  document.body.appendChild(styleBox);
-  let styleId = null;
-  function styleHtml(el) {
-    const op = Math.round((el.opacity ?? 0.25) * 100), w = el.weight ?? (el.type === 'line' ? 3 : 2);
-    const body = el.type === 'marker'
-      ? `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>`
-      : `${paletteHtml(el.id, 'color', el.type === 'line' || el.type === 'label' ? (el.color || '') : _elAllColor(el))}
-         ${el.type === 'line' || el.type === 'label' ? '' : `<div class="mmc-lbl">Прозрачность</div><input type="range" min="0" max="100" value="${op}" data-r="opacity">`}
-         ${el.type === 'label' ? '' : `<div class="mmc-lbl">Ширина границы</div><input type="range" min="0.5" max="12" step="0.5" value="${w}" data-r="weight">`}`;
-    return `<div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Цвет'}<button class="mmd-icon" data-c="sclose" aria-label="Закрыть">✕</button></div>${body}
-      <button class="mmc-more" data-c="all">Все настройки</button>`;
+  // ── Стиль (ведро) — у тому самому пузирі: колір, заливка й обводка з перемикачами,
+  //    прозорість у %, товщина в px. Карта при цьому не рухається (autoPan лише при відкритті) ──
+  function styleBody(el) {
+    const head = `<div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Стиль'}<button class="mmc-x" data-c="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+    const more = `<button class="mmc-more" data-c="all">Все настройки</button>`;
+    if (el.type === 'marker')
+      return head + `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>` + more;
+    const poly = el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle';
+    const pct = v => Math.round(v * 100);
+    const sl = (prop, val, min, max, step, unit, shown) => `<div class="mmc-sl"><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-r="${prop}" data-u="${unit}"><span class="mmc-val">${shown}</span></div>`;
+    const sec = (label, on, key, inner) => `<div class="mmc-sec${on ? '' : ' off'}"><div class="mmc-sec-h"><span>${label}</span><button class="ios-sw${on ? ' on' : ''}" data-t="${key}" aria-label="${label}"><i></i></button></div>${inner}</div>`;
+    let rows = '';
+    if (poly) {
+      const fillOn = !_fillOff(el), strokeOn = !el.strokeOff;
+      const fo = pct(el.opacity ?? 0.25), so = pct(el.strokeOpacity ?? 1), w = el.weight ?? 2;
+      rows = sec('Заливка', fillOn, 'fill', sl('opacity', fo, 0, 100, 1, '%', fo + '%'))
+           + sec('Обводка', strokeOn, 'stroke', sl('strokeOpacity', so, 0, 100, 1, '%', so + '%') + sl('weight', w, 0.5, 12, 0.5, ' px', w + ' px'));
+    } else if (el.type === 'line') {
+      const w = el.weight ?? 3;
+      rows = `<div class="mmc-sec"><div class="mmc-sec-h"><span>Толщина</span></div>${sl('weight', w, 0.5, 12, 0.5, ' px', w + ' px')}</div>`;
+    }
+    const color = paletteHtml(el.id, 'color', poly ? _elAllColor(el) : (el.color || ''));
+    return head + color + rows + more;
   }
-  function openStyle(id) { const el = findEl(id); if (!el) return; styleId = id; styleBox.innerHTML = styleHtml(el); styleBox.classList.add('show'); }
-  function refreshStyle() { if (styleId && styleBox.classList.contains('show')) { const el = findEl(styleId); if (el) styleBox.innerHTML = styleHtml(el); } }
-  function closeStyle() { styleBox.classList.remove('show'); styleId = null; }
+  // Повні налаштування (шторка «Правка») для об'єкта картки — об'єкт гарантовано вибраний
+  function openAdvanced(id) {
+    hideCard();
+    if (selectedElement !== id) _selOrig(id);
+    openMobSheet('mobSheetProps');
+    renderMobProps();
+  }
 
   function showCard(id, keepMode) {
     const el = findEl(id);
@@ -12117,14 +12139,27 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
       card.on('remove', () => { if (cardMode !== 'swap') cardMode = 'view'; });
     }
     const same = card._mmId === id && card.isOpen();
-    // карту під картку підсуваємо лише при відкритті; зміна вигляду (ведро, олівець)
-    // більше не смикає карту вгору
+    if (!same) card._mmBase = anchorFor(el);
+    // карту під картку підсуваємо лише при відкритті; зміна вигляду (ведро) карту не рухає
     card.options.autoPan = !same;
-    card.setLatLng(same ? card.getLatLng() : anchorFor(el)).setContent(cardHtml(el));
+    card.setLatLng(card._mmBase).setContent(cardHtml(el));
     card._mmId = id;
     if (!card.isOpen()) card.openOn(map);
+    if (cardMode === 'style') fitCard();   // Leaflet уже переклав пузир синхронно — міряємо одразу
   }
-  function hideCard() { closeStyle(); if (card && card.isOpen()) map.closePopup(card); }
+  // Пузир зі стилем вищий: якщо згори не вміщається (під верхньою панеллю) — опускаємо
+  // сам пузир нижче, карта стоїть на місці
+  function fitCard() {
+    if (!card || !card.isOpen()) return;
+    const box = card.getElement();
+    if (!box) return;
+    const limit = document.getElementById('mmTop').getBoundingClientRect().bottom + 8;
+    const r = box.getBoundingClientRect();
+    if (r.top >= limit) return;
+    const p = map.latLngToContainerPoint(card.getLatLng()).add([0, limit - r.top]);
+    card.setLatLng(map.containerPointToLatLng(p));
+  }
+  function hideCard() { if (card && card.isOpen()) map.closePopup(card); }
   function focusEl(id) {
     const el = findEl(id), l = mapLayers[id];
     if (!el || !l) return;
@@ -12172,24 +12207,30 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
   };
   // Дії в картці
   document.addEventListener('click', e => {
-    const box = e.target.closest('.mm-pop, #mmStyle');
+    const box = e.target.closest('.mm-pop');
     if (!box || !card) return;
-    const inStyle = box.id === 'mmStyle';
-    const id = inStyle ? styleId : card._mmId, el = findEl(id);
+    const id = card._mmId, el = findEl(id);
     if (!el) return;
     const c = e.target.closest('[data-c]');
     const ico = e.target.closest('[data-ico]');
-    if (e.target.closest('.color-swatch')) { setTimeout(refreshStyle, 0); return; }
-    if (!c && !ico) return;
+    const tg = e.target.closest('[data-t]');
+    // колір: вбудований onclick палітри спрацює сам, потім перемалюємо стиль
+    if (e.target.closest('.color-swatch')) { setTimeout(() => { if (cardMode === 'style') showCard(id, true); }, 0); return; }
+    if (!c && !ico && !tg) return;
     // Картка зараз перемалюється, і натиснута кнопка випаде з DOM — тоді Leaflet уже
     // не впізнає, що клік був у картці, і прийме його за тап по карті (зняв би виділення)
     e.stopPropagation();
-    if (ico) { updateElProp(id, 'photo', null); updateElProp(id, 'emoji', ico.dataset.ico); refreshStyle(); return; }
+    if (ico) { updateElProp(id, 'photo', null); updateElProp(id, 'emoji', ico.dataset.ico); showCard(id, true); return; }
+    if (tg) {
+      if (tg.dataset.t === 'fill') setFillOn(id, _fillOff(el));
+      else updateElProp(id, 'strokeOff', !el.strokeOff);
+      cardMode = 'style'; showCard(id, true);
+      return;
+    }
     const k = c.dataset.c;
-    if (k === 'style') { if (styleBox.classList.contains('show')) closeStyle(); else openStyle(id); }
-    else if (k === 'sclose') { closeStyle(); }
+    if (k === 'style') { cardMode = cardMode === 'style' ? 'view' : 'style'; showCard(id, true); }
     else if (k === 'close') { hideCard(); }   // виділення лишається
-    else if (k === 'edit') { closeStyle(); cardMode = 'edit'; showCard(id, true); setTimeout(() => document.getElementById('mmcName')?.focus(), 50); }
+    else if (k === 'edit') { openAdvanced(id); }   // олівець — одразу повні налаштування
     else if (k === 'back' || k === 'cancel') { cardMode = 'view'; showCard(id, true); }
     else if (k === 'save') {
       const nm = document.getElementById('mmcName').value, nt = document.getElementById('mmcNotes').value;
@@ -12198,14 +12239,15 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
       cardMode = 'view'; showCard(id, true);
     }
     else if (k === 'del') { hideCard(); deleteSelected(); }
-    else if (k === 'all') { hideCard(); openMobSheet('mobSheetProps'); renderMobProps(); }
+    else if (k === 'all') { openAdvanced(id); }
   }, true);   // capture: Leaflet не пускає кліки з картки далі
   document.addEventListener('input', e => {
-    const r = e.target.closest && e.target.closest('#mmStyle input[type=range]');
-    if (!r || !styleId) return;
-    const v = parseFloat(r.value);
-    if (r.dataset.r === 'opacity') updateElProp(styleId, 'opacity', v / 100);
-    else updateElProp(styleId, 'weight', v);
+    const r = e.target.closest && e.target.closest('.mm-pop input[type=range]');
+    if (!r || !card) return;
+    const v = parseFloat(r.value), p = r.dataset.r;
+    updateElProp(card._mmId, p, p === 'weight' ? v : v / 100);
+    const out = r.parentElement.querySelector('.mmc-val');
+    if (out) out.textContent = v + r.dataset.u;
   });
   // Перемалювання панелі, коли вона відкрита (зміни моменту, об'єктів)
   const _rrOrig = renderRightPanel;
