@@ -6367,8 +6367,30 @@ function elementActionsHtml(el, mob) {
     <div class="panel-actions">
       ${_STY_TYPE_WORDS[el.type] ? `<button class="btn" style="${pad}" onclick="applyStyleToAllSnaps('${el.id}')" title="Перенести заливку/обводку на этот же объект или похожие в других моментах">Стиль → другие моменты…</button>` : ''}
       ${el.type !== 'boundary' ? `<button class="btn" style="${pad}" onclick="copyElementToSnap('${el.id}')">⧉ Копировать в другие моменты…</button>` : ''}
+      ${el.type !== 'boundary' ? `<div style="display:flex;gap:6px;">
+        <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','front')" title="Рисовать поверх остальных">⬆ На передний план</button>
+        <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','back')" title="Рисовать под остальными">⬇ На задний план</button>
+      </div>` : ''}
       <button class="btn danger" style="${pad}" onclick="deleteSelected();${mob ? 'closeMobSheets();' : ''}">Удалить ${typeWord}</button>
     </div>`;
+}
+
+// Порядок малювання: елементи малюються в порядку списку моменту — останній
+// поверх усіх. «На передний план» переносить елемент у кінець, «на задний» — на початок.
+function moveElZ(elId, where) {
+  const snap = getCurrentSnap();
+  if (!snap) return;
+  const i = snap.elements.findIndex(e => e.id === elId);
+  if (i < 0) return;
+  const target = where === 'front' ? snap.elements.length - 1 : 0;
+  if (i === target) { toast(where === 'front' ? 'Уже на переднем плане' : 'Уже на заднем плане', 'warn'); return; }
+  if (!guardEdit()) return;
+  pushHistory();
+  const [el] = snap.elements.splice(i, 1);
+  if (where === 'front') snap.elements.push(el); else snap.elements.unshift(el);
+  renderMapElements();
+  selectElement(elId);
+  saveState();
 }
 
 // Панель моменту — коли нічого не вибрано. Дії над самим моментом живуть тут,
@@ -10198,15 +10220,22 @@ function executeMerge() {
   if (base.fillColor)   newEl.fillColor   = base.fillColor;
   if (base.fillStyle)   newEl.fillStyle   = base.fillStyle;
   if (base.strokeStyle) newEl.strokeStyle = base.strokeStyle;
+  if (base.sourceId)    newEl.sourceId    = base.sourceId;   // зв'язок з цим об'єктом в інших моментах
   _setPolyParts(newEl, mergedParts, 0);
+
+  // Об'єднаний полігон стає на місце НИЖНЬОГО з вихідних (порядок у списку =
+  // порядок малювання). Раніше він додавався в кінець і лягав поверх усього —
+  // наприклад, обводка звільнених зон перекривала сіру зону.
+  const pickIds = new Set(mergeSelection);
+  let insertAt = snap.elements.findIndex(e => pickIds.has(e.id));
+  if (insertAt < 0) insertAt = snap.elements.length;
 
   // Remove original polygons
   mergeSelection.forEach(id => {
-    snap.elements = snap.elements.filter(e => e.id !== id);
     if (mapLayers[id]) { map.removeLayer(mapLayers[id]); delete mapLayers[id]; }
   });
-
-  snap.elements.push(newEl);
+  snap.elements = snap.elements.filter(e => !pickIds.has(e.id));
+  snap.elements.splice(Math.min(insertAt, snap.elements.length), 0, newEl);
   mergeSelection = [];
   mergeMode = false;
   const mergeBtn = document.getElementById('tool-merge');
@@ -10214,7 +10243,7 @@ function executeMerge() {
   hideMergeBar();
   clearVertexMarkers();
 
-  addElementToMap(newEl, DEFAULT_COLOR);
+  renderMapElements();   // перемалювати в порядку списку, а не поверх усього
   selectElement(newEl.id);
   renderTimeline();
   saveState();
