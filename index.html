@@ -6168,6 +6168,7 @@ function renderRightPanel() {
         <label class="form-label">ЗАМЕТКИ</label>
         <textarea class="form-input" style="height:72px;resize:none;" oninput="updateElProp('${el.id}','notes',this.value)" placeholder="Дополнительная информация...">${el.notes||''}</textarea>
       </div>
+      ${zOrderHtml(el, false)}
 `;
   }
   
@@ -6343,6 +6344,16 @@ function polyStyleHtml(el, word) {
 // Назва в шапці оновлюється під час набору (шапку не перемальовуємо — фокус лишається в полі)
 function _ehSyncName(v) {
   document.querySelectorAll('.eh-name').forEach(n => { n.textContent = (v || '').trim() || 'Без названия'; });
+}
+// «Порядок слоёв» — внизу панели элемента (на ПК и на телефоне)
+function zOrderHtml(el, mob) {
+  if (el.type === 'boundary') return '';
+  const pad = mob ? 'padding:12px 10px;' : '';
+  return `<div class="form-group"><label class="form-label">ПОРЯДОК СЛОЁВ</label>
+    <div style="display:flex;gap:6px;">
+      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','front')" title="Рисовать поверх остальных">⬆ На передний план</button>
+      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','back')" title="Рисовать под остальными">⬇ На задний план</button>
+    </div></div>`;
 }
 function elHeadHtml(el, mob) {
   const typeName = {marker:'Маркер',line:'Линия',polygon:'Полигон',circle:'Круг',label:'Текст',boundary:'Граница'}[el.type] || el.type;
@@ -9901,6 +9912,7 @@ function renderMobProps() {
     ${typeSpecific}
     <div class="form-group"><label class="form-label">ЗАМЕТКИ</label>
       <textarea class="form-input" style="height:72px;resize:none;" oninput="updateElProp('${el.id}','notes',this.value)" placeholder="Дополнительная информация...">${el.notes||''}</textarea></div>
+    ${zOrderHtml(el, true)}
 `;
 }
 
