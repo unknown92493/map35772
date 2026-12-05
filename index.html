@@ -6353,6 +6353,11 @@ function zOrderHtml(el, mob) {
     <div style="display:flex;gap:6px;">
       <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','front')" title="Рисовать поверх остальных">⬆ На передний план</button>
       <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','back')" title="Рисовать под остальными">⬇ На задний план</button>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin:8px 0 6px;">Во всех моментах — все полигоны этого цвета:</div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveColorZAll('${el.id}','front')">⬆ Везде наверх</button>
+      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveColorZAll('${el.id}','back')">⬇ Везде вниз</button>
     </div></div>`;
 }
 function elHeadHtml(el, mob) {
@@ -6388,6 +6393,34 @@ function elementActionsHtml(el, mob) {
 
 // Порядок малювання: елементи малюються в порядку списку моменту — останній
 // поверх усіх. «На передний план» переносить елемент у кінець, «на задний» — на початок.
+// Те саме, але в КОЖНОМУ моменті: усі елементи того ж типу й кольору заливки
+// (напр. усі сині «Звільнено») — наверх або вниз. Порядок між ними зберігається.
+// Один крок ↩ відміняє все.
+function moveColorZAll(elId, where) {
+  const src = findEl(elId);
+  if (!src) return;
+  const colOf = e => ntNormColor(e.fillColor || e.color || DEFAULT_COLOR);
+  const col = colOf(src);
+  const match = e => e.type === src.type && colOf(e) === col;
+  let moved = 0, snaps = 0;
+  const plan = state.snapshots.map(s => {
+    const hit = s.elements.filter(match);
+    if (!hit.length || hit.length === s.elements.length) return null;
+    const rest = s.elements.filter(e => !match(e));
+    const next = where === 'front' ? rest.concat(hit) : hit.concat(rest);
+    if (next.every((e, i) => e === s.elements[i])) return null;   // уже так стоїть
+    moved += hit.length; snaps++;
+    return next;
+  });
+  if (!snaps) { toast(where === 'front' ? 'Этот цвет уже везде наверху' : 'Этот цвет уже везде внизу', 'warn'); return; }
+  pushHistory();
+  state.snapshots.forEach((s, i) => { if (plan[i]) s.elements = plan[i]; });
+  renderMapElements();
+  selectElement(elId);
+  saveState();
+  toast(`Готово: ${moved} полиг. в ${snaps} момент.`, 'success');
+}
+
 function moveElZ(elId, where) {
   const snap = getCurrentSnap();
   if (!snap) return;
