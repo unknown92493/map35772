@@ -2105,6 +2105,16 @@
   @media (max-width: 768px) {
     body.sheet-open .draft-bar, body.sheet-open .ruler-total-bar, body.sheet-open #ntSummaryWidget { visibility: hidden !important; }
   }
+/* Імпорт великого файлу — полоска поверх сторінки (07.12.2026) */
+.import-progress { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10050;
+  width: min(320px, calc(100vw - 32px)); padding: 16px 18px; border-radius: 16px;
+  background: var(--bg2); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+  color: var(--text); font-size: 13px; }
+.import-progress .ip-title { font-weight: 600; font-size: 15px; margin-bottom: 2px; }
+.import-progress .ip-name { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 12px; }
+.import-progress .ip-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.import-progress .ip-bar i { display: block; height: 100%; width: 0; background: #0a84ff; transition: width .2s; }
+.import-progress .ip-pct { margin-top: 8px; color: var(--text2); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -2564,93 +2574,29 @@ let _lastVertexDragEnd = 0;
 // Flag to suppress map click deselection when a layer click just selected an element
 let _justSelectedElement = false;
 
-// ═══════════════════════════════════════════════
-// UNDO / REDO
-// ═══════════════════════════════════════════════
-const UNDO_LIMIT = 50;
-let undoStack = [];
-let redoStack = [];
-let _suppressHistory = false;
-
-// ─── HISTORY BLOB STORE ───
-// pushHistory() used to JSON.stringify() the ENTIRE state (including every
-// element's base64 photo/gif data) on every single action, and kept up to
-// UNDO_LIMIT full copies in memory. With a few photos in a project this
-// multiplied to hundreds of MB / several GB after a normal editing session,
-// which is what was causing the browser tab to crash with "Out of Memory".
-// Fix: heavy base64 fields (photo/gif) are de-duplicated by content and
-// stored once in these maps; history snapshots only keep a tiny reference.
-const _histBlobByValue = new Map(); // dataURL string -> refId
-const _histBlobById = new Map();    // refId -> dataURL string
-let _histBlobSeq = 1;
+// ─── ПУЛ ОБ'ЄКТІВ І «ХОЛОДНІ» МОМЕНТИ (07.12.2026) ───
+// Раніше вся карта жила в пам'яті живими об'єктами: на карті DeepState (1612 днів,
+// 14.7 млн вершин) це 1–1.5 ГБ, і iPhone закривав вкладку. Тепер:
+//  • кожен унікальний об'єкт (без id) лежить у пулі ОДИН раз — як UTF-8 JSON;
+//    той самий полігон у сотні днів — одне тіло (DeepState: 314 МБ → 52 МБ);
+//  • момент, якого зараз не видно, «холодний»: замість elements — список
+//    посилань [id, ключ, id, ключ, …]; elements розгортається при першому
+//    зверненні (геттер), тож увесь інший код працює як раніше;
+//  • незмінені холодні моменти не серіалізуються ні для збереження, ні для ↩.
+// Точки в тілі округлені до 5 знаків (~1 м) — як і раніше при збереженні.
 const HEAVY_STATE_FIELDS = new Set(['photo', 'gif']);
-
-function _histBlobRef(value) {
-  let id = _histBlobByValue.get(value);
-  if (!id) {
-    id = 'b' + (_histBlobSeq++);
-    _histBlobByValue.set(value, id);
-    _histBlobById.set(id, value);
-  }
-  return { __histBlob: id };
-}
-
-function clearHistoryBlobStore() {
-  _histBlobByValue.clear();
-  _histBlobById.clear();
-}
-
-// Реплейсер для історії: важкі поля (фото/гіф) і довгі масиви вершин замінюються
-// посиланнями на сховище вище. _histCollect (якщо заданий) збирає id посилань —
-// кеш серіалізації нижче перевіряє, що вони ще живі.
-let _histCollect = null;
-function _histReplacer(key, value) {
-  if (HEAVY_STATE_FIELDS.has(key) && typeof value === 'string' && value.length > 200) {
-    const r = _histBlobRef(value);
-    if (_histCollect) _histCollect.push(r.__histBlob);
-    return r;
-  }
-  // Геометрію (масиви вершин) теж дедуплікуємо: незмінені полігони між кроками
-  // історії зберігаються ОДИН раз, а не 50 копій. Це головний фікс Out-of-Memory
-  // на картах з великою кількістю вершин.
-  if (key === 'points' && Array.isArray(value) && value.length > 24) {
-    const ref = _histBlobRef(JSON.stringify(value));
-    if (_histCollect) _histCollect.push(ref.__histBlob);
-    return { __histPts: ref.__histBlob };
-  }
-  return value;
-}
-
-// ─── КЕШ СЕРІАЛІЗАЦІЇ ЕЛЕМЕНТІВ ───
-// І pushHistory(), і збереження раніше щоразу серіалізували ВСЮ карту. На карті
-// з мільйоном вершин це ~0.2 с фризу в момент, коли береш вершину, і ~1 с — через
-// пів секунди після відпускання (JSON deep clone усього стану + запис великого
-// об'єкта в IndexedDB). Тепер кожен елемент серіалізується один раз і кешується
-// за відбитком вмісту: побітовий хеш координат + JSON дрібних полів. Відбиток
-// рахується з вмісту, а не з посилання на об'єкт, тож мутація на місці його не
-// обдурить, а після undo (нові об'єкти з тим самим вмістом) кеш і далі влучає.
-// Змінився один полігон — перераховується лише він, решта йде готовими рядками.
 const _SER_GEOM_KEYS = new Set(['points', 'holes', 'rings', 'parts']);
 const _serF64 = new Float64Array(1);
 const _serU32 = new Uint32Array(_serF64.buffer);
 let _serH1 = 0, _serH2 = 0, _serBad = false;
-const _serCache = new Map(); // відбиток -> { save, hist, histIds, heavy, pass }
-let _serPass = 0;
-const _serEnc = new TextEncoder();
 
-// Два незалежні murmur3-подібні потоки = 64-бітний відбиток
+// Два незалежні murmur3-подібні потоки = 64-бітний відбиток (ще й для «нових територій»)
 function _serMix(k) {
   let a = Math.imul(k, 0xcc9e2d51); a = (a << 15) | (a >>> 17); a = Math.imul(a, 0x1b873593);
   let h = _serH1 ^ a; h = (h << 13) | (h >>> 19); _serH1 = (Math.imul(h, 5) + 0xe6546b64) | 0;
   let b = Math.imul(k ^ 0x5bd1e995, 0x85ebca6b); b = (b << 16) | (b >>> 16); b = Math.imul(b, 0xc2b2ae35);
   h = _serH2 ^ b; h = (h << 17) | (h >>> 15); _serH2 = (Math.imul(h, 9) + 0x7fb14d31) | 0;
 }
-// Числа хешуються побітово (обидві половини double), тож ловиться будь-яка зміна,
-// навіть у 15-му знаку. Кожен крок h = imul(h ^ w, M); h ^= h >>> 16 оборотний
-// і за h, і за w — тому зміна будь-якого ОДНОГО слова гарантовано дає інший
-// результат, а для кількох змін є ще другий незалежний потік (разом 64 біти).
-// Звичайна вершина [lat, lng] іде швидким шляхом без виклику функцій — це
-// мільйон точок за ~10 мс. Нечислове сміття в геометрії — елемент не кешуємо.
 function _serHashGeom(v) {
   if (!Array.isArray(v)) { _serBad = true; return; }
   const f = _serF64, u = _serU32;
@@ -2674,7 +2620,6 @@ function _serHashGeom(v) {
         continue;
       }
     }
-    // Загальний випадок: вкладені масиви (дірки, кільця), числа, сміття
     _serH1 = h1; _serH2 = h2;
     if (typeof p === 'number') { f[0] = p; _serMix(u[0]); _serMix(u[1]); }
     else _serHashGeom(p);
@@ -2685,23 +2630,6 @@ function _serHashGeom(v) {
 function _serIsHeavy(k, v) {
   return HEAVY_STATE_FIELDS.has(k) && typeof v === 'string' && v.length > 200;
 }
-// Відбиток елемента або null, якщо його не можна кешувати.
-// Фото/гіф у відбиток не входять: вони не кешуються, а щоразу підставляються
-// окремо (рядок у JS незмінний, тож це просто посилання, без копіювання).
-function _serElSig(el) {
-  _serH1 = 0x2545f491; _serH2 = 0x6c8e9cf5; _serBad = false;
-  const small = Object.create(null);
-  const keys = Object.keys(el);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i], v = el[k];
-    if (_SER_GEOM_KEYS.has(k) && Array.isArray(v)) { small[k] = 0; _serMix(0x7e000000 ^ i); _serHashGeom(v); }
-    else if (_serIsHeavy(k, v)) small[k] = 1;
-    else small[k] = v;
-  }
-  if (_serBad) return null;
-  return JSON.stringify(small) + '#' + (_serH1 >>> 0).toString(36) + '.' + (_serH2 >>> 0).toString(36);
-}
-// Те саме округлення до 5 знаків (~1 м), що й у compressStateForSave
 function _serRoundNum(x) {
   const r = Math.round(x * 100000) / 100000;
   return Number.isFinite(r) ? String(r) : 'null';
@@ -2714,308 +2642,284 @@ function _serRoundedPoints(pts) {
   }
   return '[' + parts.join(',') + ']';
 }
-// JSON елемента як список шматків: парні — готовий текст, непарні — назва
-// важкого поля, значення якого підставляється під час виводу.
-// mode 'save' — для IndexedDB (вершини округлені); 'hist' — для undo (точні,
-// довгі масиви замінені посиланнями на сховище історії).
-function _serBuildSegs(el, mode) {
-  const segs = [], ids = [];
-  let cur = '{', first = true;
-  const keys = Object.keys(el);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i], v = el[k];
-    const pre = (first ? '' : ',') + JSON.stringify(k) + ':';
-    if (_serIsHeavy(k, v)) { segs.push(cur + pre, k); cur = ''; first = false; continue; }
-    let js;
-    if (mode === 'save') {
-      if (k === 'points' && Array.isArray(v)) js = _serRoundedPoints(v);
-      else if (k === 'latlng' && Array.isArray(v)) js = '[' + _serRoundNum(v[0]) + ',' + _serRoundNum(v[1]) + ']';
-      else js = JSON.stringify(v);
-    } else if (_SER_GEOM_KEYS.has(k) && Array.isArray(v) && (k === 'points' ? v.length > 24 : v.length > 0)) {
-      const ref = _histBlobRef(JSON.stringify(v));
-      ids.push(ref.__histBlob);
-      js = '{"__histPts":"' + ref.__histBlob + '"}';
-    } else {
-      _histCollect = ids;
-      try { js = JSON.stringify(v, _histReplacer); } finally { _histCollect = null; }
-    }
-    if (js === undefined) continue;
-    cur += pre + js; first = false;
-  }
-  segs.push(cur + '}');
-  return { segs, ids };
-}
-// ─── ВІДБИТОК БЕЗ ПЕРЕРАХУНКУ ВСІЄЇ КАРТИ ───
-// Відбиток вище чесно проходить усі координати. На карті з 5.5 млн вершин це
-// ~160 мс на ПК (у рази більше на телефоні) — і платилось двічі на кожну правку:
-// у pushHistory (коли береш вершину) і в автозбереженні. Але правки «на місці»
-// (тягнеш вершину, ріжеш полігон) бувають лише в поточному моменті й у межах.
-// Тож повністю рахуємо: межі, моменти, що були поточними з минулого проходу
-// (_serHot), і нові об'єкти. Решта бере запам'ятований відбиток, якщо в об'єкта
-// не змінилось жодне поле верхнього рівня (те саме значення / той самий масив
-// тієї ж довжини): так ловляться «стиль → інші моменти», sourceId тощо.
-// Підстраховка: збереження при згортанні/закритті сторінки — повний прохід.
-const _serSigMemo = new WeakMap();   // объект → { sig, keys, vals, lens }
-let _serHot = new Set();             // id моментів, що були поточними з минулого проходу
-let _serForceFull = false;
-function _serMarkHot() { if (state && state.currentSnapId) _serHot.add(state.currentSnapId); }
-function _serSameShallow(el, m) {
-  const keys = Object.keys(el);
-  if (keys.length !== m.keys.length) return false;
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i] !== m.keys[i]) return false;
-    const v = el[keys[i]];
-    if (v !== m.vals[i]) return false;
-    if (Array.isArray(v) && v.length !== m.lens[i]) return false;
-  }
-  return true;
-}
-function _serElSigFast(el, hot) {
-  if (!hot) {
-    const m = _serSigMemo.get(el);
-    if (m && _serSameShallow(el, m)) return m.sig;
-  }
-  const sig = _serElSig(el);
-  if (sig === null) { _serSigMemo.delete(el); return null; }
-  const keys = Object.keys(el), vals = new Array(keys.length), lens = new Array(keys.length);
-  for (let i = 0; i < keys.length; i++) { const v = el[keys[i]]; vals[i] = v; lens[i] = Array.isArray(v) ? v.length : -1; }
-  _serSigMemo.set(el, { sig, keys, vals, lens });
-  return sig;
-}
 
-// hot === false — можна взяти запам'ятований відбиток (див. вище); інакше — повний
-function _serElParts(el, mode, out, hot) {
-  if (!el || typeof el !== 'object' || Array.isArray(el)) {
-    out.push((mode === 'save' ? JSON.stringify(el) : JSON.stringify(el, _histReplacer)) ?? 'null');
-    return;
-  }
-  const sig = _serElSigFast(el, hot !== false);
-  let e = sig !== null ? _serCache.get(sig) : undefined;
-  if (!e) {
-    e = { save: null, hist: null, histIds: null, pass: 0 };
-    if (sig !== null) _serCache.set(sig, e);
-  }
-  e.pass = _serPass;
-  if (mode === 'save') {
-    // Для збереження шматки тримаємо вже в UTF-8: Blob з готових байтів
-    // збирається за мілісекунди, а кодування 20+ МБ тексту — це ~0.2 с.
-    if (!e.save) e.save = _serBuildSegs(el, 'save').segs.map((s, i) => (i & 1) ? s : _serEnc.encode(s));
-    const segs = e.save;
-    for (let i = 0; i < segs.length; i++) {
-      if (!(i & 1)) { out.push(segs[i]); continue; }
-      // Фото/гіф: закодований рядок кешуємо, поки це той самий рядок
-      const k = segs[i], v = el[k];
-      const hc = e.heavy || (e.heavy = {});
-      const c = hc[k];
-      if (c && c.s === v) out.push(c.b);
-      else { const b = _serEnc.encode(JSON.stringify(v)); hc[k] = { s: v, b }; out.push(b); }
-    }
-    return;
-  }
-  // Посилання могли зникнути зі сховища (GC історії, зміна карти) — тоді перебудувати
-  if (!e.hist || !e.histIds.every(id => _histBlobById.has(id))) {
-    const r = _serBuildSegs(el, 'hist');
-    e.hist = r.segs; e.histIds = r.ids;
-  }
-  const segs = e.hist;
-  for (let i = 0; i < segs.length; i++) {
-    if (!(i & 1)) { out.push(segs[i]); continue; }
-    out.push('{"__histBlob":"' + _histBlobRef(el[segs[i]]).__histBlob + '"}');
-  }
-}
-// Серіалізує стан у масив шматків JSON. У режимі 'hist' це рядки (склеюються
-// в один рядок для undoStack), у 'save' — суміш рядків і UTF-8 байтів для Blob.
-function _serState(st, mode) {
-  _serPass++;
-  let live = 0;
-  const out = [];
-  const val = v => (mode === 'save' ? JSON.stringify(v) : JSON.stringify(v, _histReplacer));
-  // Відкрита карта — повністю лише «гарячі» моменти; будь-які інші дані — повністю все
-  const isLive = st === state && !_serForceFull;
-  const hotIds = isLive ? new Set(_serHot) : null;
-  if (hotIds && st.currentSnapId) hotIds.add(st.currentSnapId);
-  const elList = (arr, hot) => {
-    out.push('[');
-    for (let j = 0; j < arr.length; j++) { if (j) out.push(','); _serElParts(arr[j], mode, out, hot); live++; }
-    out.push(']');
-  };
-  out.push('{');
-  let first = true;
-  for (const k of Object.keys(st)) {
-    const v = st[k];
-    const pre = (first ? '' : ',') + JSON.stringify(k) + ':';
-    if (k === 'snapshots' && Array.isArray(v)) {
-      out.push(pre + '[');
-      for (let i = 0; i < v.length; i++) {
-        if (i) out.push(',');
-        const snap = v[i];
-        if (!snap || typeof snap !== 'object' || Array.isArray(snap)) { out.push(val(snap) ?? 'null'); continue; }
-        out.push('{');
-        let f2 = true;
-        for (const sk of Object.keys(snap)) {
-          const sv = snap[sk];
-          const spre = (f2 ? '' : ',') + JSON.stringify(sk) + ':';
-          if (sk === 'elements' && Array.isArray(sv)) { out.push(spre); elList(sv, !isLive || hotIds.has(snap.id)); }
-          else { const js = val(sv); if (js === undefined) continue; out.push(spre + js); }
-          f2 = false;
-        }
-        out.push('}');
-      }
-      out.push(']');
-    } else if (k === 'boundaries' && Array.isArray(v)) {
-      out.push(pre); elList(v, true);   // межі спільні й правляться в будь-якому моменті
-    } else {
-      const js = val(v);
-      if (js === undefined) continue;
-      out.push(pre + js);
-    }
+const _utf8Enc = new TextEncoder();
+const _utf8Dec = new TextDecoder();
+
+// Тіло об'єкта: JSON без id, точки/latlng округлені (як у збереженні)
+function _elBody(el) {
+  if (!el || typeof el !== 'object' || Array.isArray(el)) return _utf8Enc.encode(JSON.stringify(el) ?? 'null');
+  let s = '{', first = true;
+  const keys = Object.keys(el);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === 'id') continue;
+    const v = el[k];
+    let js;
+    if (k === 'points' && Array.isArray(v)) js = _serRoundedPoints(v);
+    else if (k === 'latlng' && Array.isArray(v)) js = '[' + _serRoundNum(v[0]) + ',' + _serRoundNum(v[1]) + ']';
+    else js = JSON.stringify(v);
+    if (js === undefined) continue;
+    s += (first ? '' : ',') + JSON.stringify(k) + ':' + js;
     first = false;
   }
-  out.push('}');
-  // Відкрита карта пройдена: «гарячий» далі лише поточний момент
-  if (st === state) { _serHot = new Set(st.currentSnapId ? [st.currentSnapId] : []); _serForceFull = false; }
-  // Прибрати записи для вмісту, якого в стані вже немає (старі версії полігонів)
-  if (_serCache.size > live * 2 + 2000) {
-    for (const [key, e] of _serCache) if (e.pass !== _serPass) _serCache.delete(key);
+  return _utf8Enc.encode(s + '}');
+}
+// Дрібні поля (без геометрії й фото) — щоб шукати по холодних моментах без розбору точок
+function _elMeta(el) {
+  if (!el || typeof el !== 'object' || Array.isArray(el)) return null;
+  const m = {};
+  for (const k of Object.keys(el)) {
+    if (k === 'id') continue;
+    const v = el[k];
+    if (_SER_GEOM_KEYS.has(k)) { if (k === 'points' && Array.isArray(v)) m.__pts = v.length; continue; }
+    if (_serIsHeavy(k, v) || (v !== null && typeof v === 'object') || v === undefined) continue;
+    m[k] = v;
   }
+  return m;
+}
+function _bytesHash(b) {
+  const n = b.length;
+  let h1 = 0x2545f491 ^ n, h2 = (0x6c8e9cf5 + n) | 0, i = 0;
+  for (; i + 4 <= n; i += 4) {
+    const k = b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24);
+    h1 = Math.imul(h1 ^ k, 0x9e3779b1); h1 ^= h1 >>> 16;
+    h2 = Math.imul((h2 + k) | 0, 0x85ebca77); h2 ^= h2 >>> 13;
+  }
+  for (; i < n; i++) {
+    h1 = Math.imul(h1 ^ b[i], 0x9e3779b1); h1 ^= h1 >>> 16;
+    h2 = Math.imul((h2 + b[i]) | 0, 0x85ebca77); h2 ^= h2 >>> 13;
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 15), 0x2c1b3c6d); h1 ^= h1 >>> 12;
+  h2 = Math.imul(h2 ^ (h2 >>> 13), 0x297a2d39); h2 ^= h2 >>> 15;
+  return (h1 >>> 0).toString(36) + '.' + (h2 >>> 0).toString(36) + '.' + n.toString(36);
+}
+function _bytesEq(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+class ElPool {
+  constructor() {
+    this.body = new Map();     // ключ → Uint8Array
+    this.meta = new Map();     // ключ → дрібні поля
+    this.chunkOf = new Map();  // ключ → номер шматка в IndexedDB
+    this.chunks = new Map();   // номер шматка → { keys, lens }
+    this.nextChunk = 1;
+    this.needFull = false;     // наступний запис — увесь пул заново
+    this.gen = 0;              // росте після невдалого запису: черга старих записів скасовується
+  }
+  add(bytes, metaFn) {
+    const base = _bytesHash(bytes);
+    let key = base;
+    for (let n = 1; ; n++) {
+      const have = this.body.get(key);
+      if (!have) break;
+      if (_bytesEq(have, bytes)) return key;
+      key = base + '~' + n;
+    }
+    this.body.set(key, bytes);
+    this.meta.set(key, metaFn ? metaFn() : null);
+    return key;
+  }
+  put(el) { return this.add(_elBody(el), () => _elMeta(el)); }
+  obj(key) {
+    const b = this.body.get(key);
+    if (!b) throw new Error('в памяти нет объекта карты ' + key);
+    return JSON.parse(_utf8Dec.decode(b));
+  }
+  el(id, key) {
+    const o = this.obj(key);
+    if (id === null || id === undefined || !o || typeof o !== 'object' || Array.isArray(o)) return o;
+    const el = { id };
+    for (const k in o) el[k] = o[k];
+    return el;
+  }
+}
+let _pool = new ElPool();
+
+const _cold = new WeakMap();    // момент → { r: [id, ключ, …], p: пул }
+const _thawed = new WeakMap();  // момент → { r, p } — з чого його розгорнули
+function _coldGet() { return _snapThaw(this); }
+function _coldSet(v) { _snapSetElements(this, v); }
+function _snapSetElements(s, v) {
+  Object.defineProperty(s, 'elements', { value: v, writable: true, enumerable: true, configurable: true });
+  _cold.delete(s);
+}
+function _snapMakeCold(s, refs, pool) {
+  _cold.set(s, { r: refs, p: pool });
+  Object.defineProperty(s, 'elements', { get: _coldGet, set: _coldSet, enumerable: true, configurable: true });
+}
+function _refsToEls(r, pool) {
+  const out = new Array(r.length >> 1);
+  for (let i = 0, j = 0; i < r.length; i += 2, j++) out[j] = pool.el(r[i], r[i + 1]);
   return out;
 }
-
-// Після завантаження карти кеш порожній, і перша ж дія (захоплення вершини,
-// перше збереження) заплатила б повну серіалізацію. Прогріваємо його дрібними
-// шматками в простої браузера — непомітно для користувача.
-let _serWarmToken = null;
-function scheduleSerialWarmup() {
-  const token = {};
-  _serWarmToken = token;
-  const els = [];
-  (state.snapshots || []).forEach(s => { if (s && Array.isArray(s.elements)) for (const e of s.elements) els.push(e); });
-  if (Array.isArray(state.boundaries)) for (const e of state.boundaries) els.push(e);
-  const ric = window.requestIdleCallback
-    ? cb => requestIdleCallback(cb, { timeout: 1000 })
-    : cb => setTimeout(() => cb({ timeRemaining: () => 6 }), 50);
-  let i = 0;
-  const step = dl => {
-    if (_serWarmToken !== token) return; // карту змінили — прогрів уже інший
-    const t0 = performance.now();
-    const budget = Math.max(4, Math.min(12, dl.timeRemaining()));
-    const sink = [];
-    while (i < els.length && performance.now() - t0 < budget) {
-      _serElParts(els[i], 'save', sink);
-      _serElParts(els[i], 'hist', sink);
-      sink.length = 0;
-      i++;
-    }
-    if (i < els.length) ric(step);
-  };
-  ric(step);
+function _elsToRefs(els, pool) {
+  const r = new Array(els.length * 2);
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    r[2 * i] = (el && typeof el === 'object' && !Array.isArray(el) && el.id !== undefined) ? el.id : null;
+    r[2 * i + 1] = pool.put(el);
+  }
+  return r;
 }
-
-function snapshotStateForHistory() {
-  return _serState(state, 'hist').join('');
+function _refsEq(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
-
-function restoreStateFromHistory(json) {
-  return JSON.parse(json, function(key, value) {
-    if (value && typeof value === 'object') {
-      if (value.__histBlob) return _histBlobById.get(value.__histBlob) || null;
-      if (value.__histPts) {
-        const s = _histBlobById.get(value.__histPts);
-        return s ? JSON.parse(s) : [];
-      }
-    }
-    return value;
-  });
+function _snapThaw(s) {
+  const c = _cold.get(s);
+  if (!c) return undefined;
+  const els = _refsToEls(c.r, c.p);
+  _snapSetElements(s, els);
+  _thawed.set(s, c);
+  return els;
 }
-
-// ↩ / ↪ без перебудови всієї карти. restoreStateFromHistory заново розбирає
-// координати КОЖНОГО об'єкта: на 5.5 млн вершин це ~0.6 с на ПК (у рази більше на
-// телефоні) і друга копія всіх точок у пам'яті. Але крок історії зазвичай
-// відрізняється від живої карти одним-двома об'єктами. Тож: кожен живий об'єкт
-// записуємо в «пул» за його точним JSON у форматі історії (той самий, що в
-// снапшоті: дрібні поля + посилання на блоби геометрії; однаковий JSON ⇔
-// однаковий вміст, бо id блоба видається за вмістом). Під час розбору кроку
-// об'єкт, чий JSON збігся, береться живим — без розбору точок; кожен живий
-// об'єкт — щонайбільше один раз (id об'єктів різні, тож спільних масивів між
-// моментами не виникає). Решта розбирається як раніше. Викликати ПІСЛЯ
-// snapshotStateForHistory() живої карти — тоді відбитки в кеші свіжі.
-function _restoreHistoryReusing(json) {
-  const pool = new Map();
-  const add = (el, hot) => {
-    if (!el || typeof el !== 'object' || Array.isArray(el)) return;
-    const buf = [];
-    _serElParts(el, 'hist', buf, hot);
-    const k = buf.join('');
-    const l = pool.get(k);
-    if (l) l.push(el); else pool.set(k, [el]);
-  };
+function _isSnapObj(s) { return !!s && typeof s === 'object' && !Array.isArray(s); }
+// Скільки об'єктів у моменті — без розгортання
+function _snapLen(s) {
+  const c = _cold.get(s);
+  if (c) return c.r.length >> 1;
+  return _isSnapObj(s) && Array.isArray(s.elements) ? s.elements.length : 0;
+}
+// Об'єкти моменту лише для читання: холодний розбирається, але лишається холодним
+function _snapElsRO(s) {
+  const c = _cold.get(s);
+  if (c) return _refsToEls(c.r, c.p);
+  return _isSnapObj(s) && Array.isArray(s.elements) ? s.elements : [];
+}
+// Перебір дрібних полів (без розбору точок): fn(поля, id); у полів є __pts — кількість вершин
+function _snapEachMeta(s, fn) {
+  const c = _cold.get(s);
+  if (c) {
+    const r = c.r, meta = c.p.meta;
+    for (let i = 0; i < r.length; i += 2) { const m = meta.get(r[i + 1]); if (m) fn(m, r[i], i >> 1); }
+    return;
+  }
+  const els = _isSnapObj(s) && Array.isArray(s.elements) ? s.elements : [];
+  els.forEach((e, i) => { if (e && typeof e === 'object') fn(e, e.id, i); });
+}
+function _metaPts(m) { return m.__pts !== undefined ? m.__pts : (Array.isArray(m.points) ? m.points.length : 0); }
+// Множина id об'єктів моменту (для «+N −M» у хронології); у холодних — запам'ятовується
+const _idSetMemo = new WeakMap();
+function _snapIdSet(s) {
+  const c = _cold.get(s);
+  if (c) {
+    let set = _idSetMemo.get(c.r);
+    if (!set) { set = new Set(); for (let i = 0; i < c.r.length; i += 2) set.add(c.r[i]); _idSetMemo.set(c.r, set); }
+    return set;
+  }
+  const set = new Set();
+  if (_isSnapObj(s) && Array.isArray(s.elements)) for (const e of s.elements) if (e) set.add(e.id);
+  return set;
+}
+// Посилання на поточний вміст моменту (вигляд моменту не змінюється)
+function _snapRefs(s, pool = _pool) {
+  const c = _cold.get(s);
+  if (c) return c.p === pool ? c.r : _elsToRefs(_refsToEls(c.r, c.p), pool);
+  const els = _isSnapObj(s) && Array.isArray(s.elements) ? s.elements : [];
+  const r = _elsToRefs(els, pool);
+  const t = _thawed.get(s);
+  if (t && t.p === pool && _refsEq(t.r, r)) return t.r;   // не змінювався — той самий масив
+  _thawed.set(s, { r, p: pool });
+  return r;
+}
+function _snapSetRefs(s, refs, pool = _pool) { _thawed.delete(s); _snapMakeCold(s, refs, pool); }
+function _snapFreeze(s, pool = _pool) { _snapSetRefs(s, _snapRefs(s, pool), pool); }
+// Розгорнутими лишається тільки поточний момент: інші (переглянуті, змінені
+// «стилем на всі моменти» тощо) знову згортаються
+function _hotTrim() {
+  if (!state || !Array.isArray(state.snapshots)) return;
   const cur = state.currentSnapId;
-  (state.snapshots || []).forEach(s => {
-    if (!s || !Array.isArray(s.elements)) return;
-    const hot = s.id === cur || _serHot.has(s.id);
-    s.elements.forEach(e => add(e, hot));
+  for (const s of state.snapshots) {
+    if (_isSnapObj(s) && !_cold.has(s) && s.id !== cur && 'elements' in s) {
+      try { _snapFreeze(s); } catch (e) { console.error('[MapChrono] freeze failed:', e); }
+    }
+  }
+}
+let _trimTimer = null;
+function _scheduleTrim() {
+  clearTimeout(_trimTimer);
+  _trimTimer = setTimeout(_hotTrim, 400);
+}
+
+// Властивості моменту без elements (JSON) — для кроків історії, з пам'яттю
+const _propsMemo = new WeakMap();
+function _snapPropsJson(s) {
+  const keys = Object.keys(s);
+  const m = _propsMemo.get(s);
+  if (m && m.keys.length === keys.length) {
+    let same = true;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k !== m.keys[i] || (k !== 'elements' && s[k] !== m.vals[i])) { same = false; break; }
+    }
+    if (same) return m.json;
+  }
+  const o = {}, vals = new Array(keys.length);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === 'elements') continue;
+    o[k] = vals[i] = s[k];
+  }
+  const json = JSON.stringify(o);
+  _propsMemo.set(s, { keys, vals, json });
+  return json;
+}
+function _snapPropsObj(s) {
+  const o = {};
+  for (const k of Object.keys(s)) if (k !== 'elements') o[k] = s[k];
+  return o;
+}
+
+// ═══════════════════════════════════════════════
+// UNDO / REDO
+// ═══════════════════════════════════════════════
+// Крок історії: дрібні поля стану (JSON) + для кожного моменту його властивості
+// й масив посилань. Холодні моменти дають свій незмінний масив (без копіювання),
+// тож крок на 1612 моментів — це лише серіалізація поточного моменту.
+const UNDO_LIMIT = 50;
+let undoStack = [];
+let redoStack = [];
+let _suppressHistory = false;
+
+function _histCapture() {
+  const st = {};
+  for (const k of Object.keys(state)) if (k !== 'snapshots' && k !== 'boundaries') st[k] = state[k];
+  const src = Array.isArray(state.snapshots) ? state.snapshots : [];
+  const snaps = new Array(src.length);
+  for (let i = 0; i < src.length; i++) {
+    const s = src[i];
+    snaps[i] = _isSnapObj(s) ? [_snapPropsJson(s), 'elements' in s ? _snapRefs(s) : null] : [JSON.stringify(s) ?? 'null', null];
+  }
+  return {
+    st: JSON.stringify(st),
+    snaps,
+    bnd: Array.isArray(state.boundaries) ? _elsToRefs(state.boundaries, _pool) : null,
+  };
+}
+function _histRestore(h) {
+  const st = JSON.parse(h.st);
+  st.snapshots = h.snaps.map(([pj, r]) => {
+    const s = JSON.parse(pj);
+    if (r && _isSnapObj(s)) _snapMakeCold(s, r, _pool);
+    return s;
   });
-  if (Array.isArray(state.boundaries)) state.boundaries.forEach(e => add(e, true));
-
-  // Звичайний JSON.parse (з reviver-функцією вдесятеро повільніший), потім
-  // підміна там, де живуть об'єкти: snapshots[].elements[] і boundaries[]
-  const reused = new Set();
-  const out = JSON.parse(json);
-  const swap = arr => {
-    if (!Array.isArray(arr)) return;
-    for (let i = 0; i < arr.length; i++) {
-      const v = arr[i];
-      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-      const l = pool.get(JSON.stringify(v));
-      if (l && l.length) { const el = l.pop(); reused.add(el); arr[i] = el; }
-    }
-  };
-  if (out && typeof out === 'object') {
-    if (Array.isArray(out.snapshots)) out.snapshots.forEach(s => { if (s && typeof s === 'object') swap(s.elements); });
-    swap(out.boundaries);
-  }
-  // Решту посилань на блоби розгорнути так само, як restoreStateFromHistory
-  const mat = v => {
-    if (!v || typeof v !== 'object' || reused.has(v)) return v;
-    if (!Array.isArray(v)) {
-      if (v.__histBlob) return _histBlobById.get(v.__histBlob) || null;
-      if (v.__histPts) { const s = _histBlobById.get(v.__histPts); return s ? JSON.parse(s) : []; }
-      for (const k of Object.keys(v)) v[k] = mat(v[k]);
-      return v;
-    }
-    for (let i = 0; i < v.length; i++) v[i] = mat(v[i]);
-    return v;
-  };
-  return mat(out);
+  if (h.bnd) st.boundaries = _refsToEls(h.bnd, _pool);
+  return st;
 }
-
-// Прибираємо зі сховища блоби, на які вже не посилається жоден крок історії
-// (старі кроки витіснено з undoStack / очищено redoStack).
-let _histGcTick = 0;
-function _histBlobGC() {
-  if (_histBlobById.size < 16) return;
-  // Прохід регуляркою по всіх 50 кроках історії коштує кілька мілісекунд, а
-  // викликався він на КОЖЕН pushHistory — тобто щоразу, коли береш вершину.
-  // Сміття накопичується повільно (undoStack і так обмежений), тож достатньо
-  // прибирати раз на 25 кроків.
-  if (++_histGcTick % 25 !== 0) return;
-  const used = new Set();
-  const re = /"__hist(?:Blob|Pts)":"(b\d+)"/g;
-  for (const s of undoStack) { let m; while ((m = re.exec(s))) used.add(m[1]); }
-  for (const s of redoStack) { let m; while ((m = re.exec(s))) used.add(m[1]); }
-  for (const [id, val] of Array.from(_histBlobById)) {
-    if (!used.has(id)) { _histBlobById.delete(id); _histBlobByValue.delete(val); }
-  }
-}
+function clearHistoryBlobStore() { /* історія тепер у пулі; прибирає _poolGC */ }
 
 function pushHistory() {
-  _serMarkHot();   // зараз змінюватимуть поточний момент
   if (_suppressHistory) return;
   _invalidateSnapCache();
-  undoStack.push(snapshotStateForHistory());
+  undoStack.push(_histCapture());
   if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   redoStack = [];
-  _histBlobGC();
   updateUndoRedoBtns();
 }
 
@@ -3033,9 +2937,9 @@ function undoAction() {
   // Поки малюєш фігуру, ↩ / Ctrl+Z прибирає її останню точку, а не зміни карти
   if (_draftActive() && drawingPoints.length) { draftUndoPoint(); return; }
   if (!undoStack.length) { toast('Нечего отменять', 'warn'); return; }
-  redoStack.push(snapshotStateForHistory());
+  redoStack.push(_histCapture());
   _suppressHistory = true;
-  state = _restoreHistoryReusing(undoStack.pop());
+  state = _histRestore(undoStack.pop());
   _suppressHistory = false;
   if (!state.snapshots || !state.snapshots.length) _emptyByUser = true;
   selectedElement = null;
@@ -3046,14 +2950,15 @@ function undoAction() {
   updateUndoRedoBtns();
   if (activeTool === 'area') _areaAfterHistory();
   ntScheduleRedraw();
+  saveState();
   toast('↩ Отменено', '');
 }
 
 function redoAction() {
   if (!redoStack.length) { toast('Нечего повторять', 'warn'); return; }
-  undoStack.push(snapshotStateForHistory());
+  undoStack.push(_histCapture());
   _suppressHistory = true;
-  state = _restoreHistoryReusing(redoStack.pop());
+  state = _histRestore(redoStack.pop());
   _suppressHistory = false;
   if (!state.snapshots || !state.snapshots.length) _emptyByUser = true;
   selectedElement = null;
@@ -3064,7 +2969,26 @@ function redoAction() {
   updateUndoRedoBtns();
   if (activeTool === 'area') _areaAfterHistory();
   ntScheduleRedraw();
+  saveState();
   toast('↪ Повторено', '');
+}
+
+// Прибрати з пам'яті тіла, на які не посилаються ні холодні моменти, ні кроки
+// історії (розгорнуті моменти тримають живі об'єкти — їхні тіла відтворюються)
+let _poolGcSize = 0;
+function _poolGC() {
+  const pool = _pool;
+  const live = new Set();
+  const seen = new Set();
+  const addR = r => {
+    if (!r || seen.has(r)) return;
+    seen.add(r);
+    for (let i = 1; i < r.length; i += 2) live.add(r[i]);
+  };
+  if (state && Array.isArray(state.snapshots)) for (const s of state.snapshots) { const c = _cold.get(s); if (c && c.p === pool) addR(c.r); }
+  for (const h of undoStack.concat(redoStack)) { for (const x of h.snaps) addR(x[1]); addR(h.bnd); }
+  for (const k of Array.from(pool.body.keys())) if (!live.has(k)) { pool.body.delete(k); pool.meta.delete(k); }
+  _poolGcSize = pool.body.size;
 }
 
 // ═══════════════════════════════════════════════
@@ -3691,7 +3615,7 @@ async function deleteSelectedSnapshots() {
   const ids = state.snapshots.filter(s => snapSel.has(s.id)).map(s => s.id);
   const n = ids.length;
   if (!n) { toast('Ничего не выбрано', 'warn'); return; }
-  const elTotal = state.snapshots.filter(s => snapSel.has(s.id)).reduce((a, s) => a + s.elements.length, 0);
+  const elTotal = state.snapshots.filter(s => snapSel.has(s.id)).reduce((a, s) => a + _snapLen(s), 0);
   const allGone = n === state.snapshots.length;
   const msg = allGone
     ? `Удалить ВСЕ ${n} ${snapWord(n)} хронологии (${elTotal} эл.)?`
@@ -3718,9 +3642,10 @@ async function deleteSelectedSnapshots() {
 }
 
 function selectSnapshot(id) {
-  // _serHot тут не позначаємо: правки самі позначають момент (pushHistory,
-  // saveState), а просте гортання інакше роздувало б «гарячі» моменти до всієї карти
+  // Попередній момент згорнеться трохи згодом (_scheduleTrim): гортання
+  // не розгортає в пам'яті всю карту
   state.currentSnapId = id;
+  _scheduleTrim();
   _editConfirmedSnapId = null;   // при переході на інший момент — попереджати знову
   selectedElement = null;
   clearVertexMarkers();
@@ -3866,17 +3791,34 @@ function formatDate(d) {
 // Рядок «N ел. +додано -прибрано» моменту i — окремо, щоб при перемиканні
 // моменту оновлювати лише ті рядки, де він змінився (_timelineSetActive)
 let _tlMeta = [];
+// Для двох холодних моментів поспіль рядок не змінюється, поки не змінились
+// їхні посилання — запам'ятовуємо (на 1612 моментах це ~19 мс на кожне ◀ ▶)
+const _tlMemo = new WeakMap();   // посилання моменту → { p: посилання попереднього, html }
 function _tlMetaHtml(i) {
+  const snap = state.snapshots[i];
+  const cc = _cold.get(snap), pc = i > 0 ? _cold.get(state.snapshots[i - 1]) : null;
+  const memoOk = cc && (i === 0 || pc);
+  if (memoOk) {
+    const m = _tlMemo.get(cc.r);
+    if (m && m.p === (pc ? pc.r : null)) return m.html;
+  }
+  const html = _tlMetaHtmlCalc(i);
+  if (memoOk) _tlMemo.set(cc.r, { p: pc ? pc.r : null, html });
+  return html;
+}
+function _tlMetaHtmlCalc(i) {
   const snap = state.snapshots[i];
   let diffHtml = '';
   if (i > 0) {
-    const prev = state.snapshots[i-1];
-    const added = snap.elements.filter(e => !prev.elements.find(p => p.id === e.id)).length;
-    const removed = prev.elements.filter(e => !snap.elements.find(c => c.id === e.id)).length;
+    // по id, без розгортання холодних моментів
+    const cur = _snapIdSet(snap), prev = _snapIdSet(state.snapshots[i-1]);
+    let added = 0, removed = 0;
+    for (const id of cur) if (!prev.has(id)) added++;
+    for (const id of prev) if (!cur.has(id)) removed++;
     if (added) diffHtml += `<span class="diff-badge diff-added">+${added}</span> `;
     if (removed) diffHtml += `<span class="diff-badge diff-removed">-${removed}</span>`;
   }
-  return `<span class="snap-count">${snap.elements.length} эл.</span> ${diffHtml}`;
+  return `<span class="snap-count">${_snapLen(snap)} эл.</span> ${diffHtml}`;
 }
 function renderTimeline() {
   const list = document.getElementById('timelineList');
@@ -6168,7 +6110,6 @@ function renderRightPanel() {
         <label class="form-label">ЗАМЕТКИ</label>
         <textarea class="form-input" style="height:72px;resize:none;" oninput="updateElProp('${el.id}','notes',this.value)" placeholder="Дополнительная информация...">${el.notes||''}</textarea>
       </div>
-      ${zOrderHtml(el, false)}
 `;
   }
   
@@ -6345,21 +6286,6 @@ function polyStyleHtml(el, word) {
 function _ehSyncName(v) {
   document.querySelectorAll('.eh-name').forEach(n => { n.textContent = (v || '').trim() || 'Без названия'; });
 }
-// «Порядок слоёв» — внизу панели элемента (на ПК и на телефоне)
-function zOrderHtml(el, mob) {
-  if (el.type === 'boundary') return '';
-  const pad = mob ? 'padding:12px 10px;' : '';
-  return `<div class="form-group"><label class="form-label">ПОРЯДОК СЛОЁВ</label>
-    <div style="display:flex;gap:6px;">
-      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','front')" title="Рисовать поверх остальных">⬆ На передний план</button>
-      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','back')" title="Рисовать под остальными">⬇ На задний план</button>
-    </div>
-    <div style="font-size:11px;color:var(--text3);margin:8px 0 6px;">Во всех моментах — все полигоны этого цвета:</div>
-    <div style="display:flex;gap:6px;">
-      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveColorZAll('${el.id}','front')">⬆ Везде наверх</button>
-      <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveColorZAll('${el.id}','back')">⬇ Везде вниз</button>
-    </div></div>`;
-}
 function elHeadHtml(el, mob) {
   const typeName = {marker:'Маркер',line:'Линия',polygon:'Полигон',circle:'Круг',label:'Текст',boundary:'Граница'}[el.type] || el.type;
   const name = (el.name || '').trim() || (el.type === 'label' ? 'Текст' : 'Без названия');
@@ -6383,58 +6309,8 @@ function elementActionsHtml(el, mob) {
     <div class="panel-actions">
       ${_STY_TYPE_WORDS[el.type] ? `<button class="btn" style="${pad}" onclick="applyStyleToAllSnaps('${el.id}')" title="Перенести заливку/обводку на этот же объект или похожие в других моментах">Стиль → другие моменты…</button>` : ''}
       ${el.type !== 'boundary' ? `<button class="btn" style="${pad}" onclick="copyElementToSnap('${el.id}')">⧉ Копировать в другие моменты…</button>` : ''}
-      ${el.type !== 'boundary' ? `<div style="display:flex;gap:6px;">
-        <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','front')" title="Рисовать поверх остальных">⬆ На передний план</button>
-        <button class="btn" style="${pad}flex:1;justify-content:center;" onclick="moveElZ('${el.id}','back')" title="Рисовать под остальными">⬇ На задний план</button>
-      </div>` : ''}
       <button class="btn danger" style="${pad}" onclick="deleteSelected();${mob ? 'closeMobSheets();' : ''}">Удалить ${typeWord}</button>
     </div>`;
-}
-
-// Порядок малювання: елементи малюються в порядку списку моменту — останній
-// поверх усіх. «На передний план» переносить елемент у кінець, «на задний» — на початок.
-// Те саме, але в КОЖНОМУ моменті: усі елементи того ж типу й кольору заливки
-// (напр. усі сині «Звільнено») — наверх або вниз. Порядок між ними зберігається.
-// Один крок ↩ відміняє все.
-function moveColorZAll(elId, where) {
-  const src = findEl(elId);
-  if (!src) return;
-  const colOf = e => ntNormColor(e.fillColor || e.color || DEFAULT_COLOR);
-  const col = colOf(src);
-  const match = e => e.type === src.type && colOf(e) === col;
-  let moved = 0, snaps = 0;
-  const plan = state.snapshots.map(s => {
-    const hit = s.elements.filter(match);
-    if (!hit.length || hit.length === s.elements.length) return null;
-    const rest = s.elements.filter(e => !match(e));
-    const next = where === 'front' ? rest.concat(hit) : hit.concat(rest);
-    if (next.every((e, i) => e === s.elements[i])) return null;   // уже так стоїть
-    moved += hit.length; snaps++;
-    return next;
-  });
-  if (!snaps) { toast(where === 'front' ? 'Этот цвет уже везде наверху' : 'Этот цвет уже везде внизу', 'warn'); return; }
-  pushHistory();
-  state.snapshots.forEach((s, i) => { if (plan[i]) s.elements = plan[i]; });
-  renderMapElements();
-  selectElement(elId);
-  saveState();
-  toast(`Готово: ${moved} полиг. в ${snaps} момент.`, 'success');
-}
-
-function moveElZ(elId, where) {
-  const snap = getCurrentSnap();
-  if (!snap) return;
-  const i = snap.elements.findIndex(e => e.id === elId);
-  if (i < 0) return;
-  const target = where === 'front' ? snap.elements.length - 1 : 0;
-  if (i === target) { toast(where === 'front' ? 'Уже на переднем плане' : 'Уже на заднем плане', 'warn'); return; }
-  if (!guardEdit()) return;
-  pushHistory();
-  const [el] = snap.elements.splice(i, 1);
-  if (where === 'front') snap.elements.push(el); else snap.elements.unshift(el);
-  renderMapElements();
-  selectElement(elId);
-  saveState();
 }
 
 // Панель моменту — коли нічого не вибрано. Дії над самим моментом живуть тут,
@@ -6771,26 +6647,37 @@ function _styColorOf(el) {
 }
 function _styLinkKey(el) { return el.sourceId || el.id; }
 
+// e — живий об'єкт або дрібні поля холодного (без id, тому id окремо)
+function _styMatch(e, id, src, mode) {
+  if (id === src.id || e.type !== src.type) return false;
+  return mode === 'same'  ? (e.sourceId || id) === _styLinkKey(src)
+       : mode === 'name'  ? (!!src.name && e.name === src.name)
+       : mode === 'color' ? _styColorOf(e) === _styColorOf(src)
+       : true;
+}
+// Цілі: живі об'єкти (els) і холодні моменти з номерами об'єктів (cold) — холодні
+// не розгортаються: перевірка за дрібними полями, зміна — прямо в пулі
 function _styTargets(src, mode, scope) {
   const snaps = state.snapshots;
   const ci = snaps.indexOf(getCurrentSnap());
-  const els = [];
-  let snapCount = 0;
+  const els = [], cold = [];
+  let count = 0, snapCount = 0;
   snaps.forEach((s, i) => {
     if (scope === 'after' && i < ci) return;
     if (scope === 'before' && i > ci) return;
+    if (_cold.has(s)) {
+      const idx = [];
+      _snapEachMeta(s, (m, id, j) => { if (_styMatch(m, id, src, mode)) idx.push(j); });
+      if (idx.length) { cold.push({ s, idx }); count += idx.length; snapCount++; }
+      return;
+    }
     let hit = false;
-    s.elements.forEach(e => {
-      if (e.id === src.id || e.type !== src.type) return;
-      const ok = mode === 'same'  ? _styLinkKey(e) === _styLinkKey(src)
-               : mode === 'name'  ? (!!src.name && e.name === src.name)
-               : mode === 'color' ? _styColorOf(e) === _styColorOf(src)
-               : true;
-      if (ok) { els.push(e); hit = true; }
+    (Array.isArray(s.elements) ? s.elements : []).forEach(e => {
+      if (e && _styMatch(e, e.id, src, mode)) { els.push(e); hit = true; count++; }
     });
     if (hit) snapCount++;
   });
-  return { els, snapCount };
+  return { els, cold, count, snapCount };
 }
 
 function _hexA(hex, a) {
@@ -6804,7 +6691,7 @@ function applyStyleToAllSnaps(elId) {
   const snap = getCurrentSnap();
   const src = snap && snap.elements.find(e => e.id === elId);
   if (!src || !_STY_TYPE_WORDS[src.type]) return;
-  const cnt = m => _styTargets(src, m, 'all').els.length;
+  const cnt = m => _styTargets(src, m, 'all').count;
   const mode = cnt('same') ? 'same' : (src.name && cnt('name')) ? 'name' : 'color';
   _sty = {
     elId, mode, scope: 'all',
@@ -6847,7 +6734,7 @@ function _styRender() {
     { m: 'all',   title: `Все ${W[1]}`, sub: 'любого цвета и названия — осторожно' },
   ];
   const optRows = modes.map(o => {
-    const n = (o.m === 'name' && !src.name) ? 0 : _styTargets(src, o.m, _sty.scope).els.length;
+    const n = (o.m === 'name' && !src.name) ? 0 : _styTargets(src, o.m, _sty.scope).count;
     const on = _sty.mode === o.m;
     return `<label class="sty-opt${on ? ' on' : ''}">
       <input type="radio" name="styMode" ${on ? 'checked' : ''} onchange="_stySet('mode','${o.m}')">
@@ -6860,12 +6747,12 @@ function _styRender() {
     <label class="sty-group"><input type="checkbox" ${_sty.groups.has(g.key) ? 'checked' : ''} onchange="_stySet('group','${g.key}')">
       <span>${g.label}${g.sub ? `<small>${g.sub}</small>` : ''}</span></label>`).join('');
 
-  const { els, snapCount } = (_sty.mode === 'name' && !src.name) ? { els: [], snapCount: 0 } : _styTargets(src, _sty.mode, _sty.scope);
-  const ready = els.length && _sty.groups.size;
+  const { count, snapCount } = (_sty.mode === 'name' && !src.name) ? { count: 0, snapCount: 0 } : _styTargets(src, _sty.mode, _sty.scope);
+  const ready = count && _sty.groups.size;
   let summary;
-  if (!els.length) summary = 'Под эти условия не подходит ни один элемент — измените «кому» или «где».';
+  if (!count) summary = 'Под эти условия не подходит ни один элемент — измените «кому» или «где».';
   else if (!_sty.groups.size) summary = 'Выберите, что именно переносить.';
-  else summary = `Изменится <b>${els.length}</b> ${pluralUk(els.length, ...W)} в <b>${snapCount}</b> ${pluralUk(snapCount, 'моменте', 'моментах', 'моментах')}.`
+  else summary = `Изменится <b>${count}</b> ${pluralUk(count, ...W)} в <b>${snapCount}</b> ${pluralUk(snapCount, 'моменте', 'моментах', 'моментах')}.`
     + (_sty.mode === 'all' ? `<div class="sty-warn">Это все ${W[1]} в выбранных моментах — в том числе других сторон.</div>` : '')
     + ' Отменить — ↩.';
 
@@ -6889,7 +6776,7 @@ function _styRender() {
     <div class="sty-summary">${summary}</div>
     <div class="modal-footer">
       <button class="btn" onclick="document.getElementById('applyStyleModal').remove()">Отмена</button>
-      <button class="btn primary" onclick="_styApply()" ${ready ? '' : 'disabled'}>Применить${ready ? ` до ${els.length}` : ''}</button>
+      <button class="btn primary" onclick="_styApply()" ${ready ? '' : 'disabled'}>Применить${ready ? ` до ${count}` : ''}</button>
     </div>`;
 }
 
@@ -6897,19 +6784,35 @@ function _styApply() {
   const snap = getCurrentSnap();
   const src = snap && _sty && snap.elements.find(e => e.id === _sty.elId);
   if (!src) return;
-  const { els } = _styTargets(src, _sty.mode, _sty.scope);
-  if (!els.length || !_sty.groups.size) return;
+  const { els, cold, count } = _styTargets(src, _sty.mode, _sty.scope);
+  if (!count || !_sty.groups.size) return;
   const g = _sty.groups;
   const setOrDel = (t, k, v) => { if (v === undefined || v === null) delete t[k]; else t[k] = v; };
   const fill = src.fillColor || src.color || DEFAULT_COLOR;
   const stroke = src.strokeColor || src.color || DEFAULT_COLOR;
-  pushHistory();
-  els.forEach(t => {
+  const apply = t => {
     if (g.has('fill'))    { t.fillColor = fill; setOrDel(t, 'fillStyle', src.fillStyle); setOrDel(t, 'opacity', src.opacity); setOrDel(t, 'fillOff', src.fillOff); }
     if (g.has('stroke'))  { t.strokeColor = stroke; setOrDel(t, 'strokeStyle', src.strokeStyle); setOrDel(t, 'weight', src.weight); setOrDel(t, 'strokeOff', src.strokeOff); }
     if (g.has('lcolor'))  { t.color = src.color || DEFAULT_COLOR; }
     if (g.has('lweight')) { setOrDel(t, 'weight', src.weight); }
-  });
+  };
+  pushHistory();
+  els.forEach(apply);
+  // Холодні моменти: однакове тіло змінюється один раз (той самий полігон
+  // у сотні днів — одна зміна), у моменті міняються лише посилання
+  const memo = new Map();
+  for (const { s, idx } of cold) {
+    const c = _cold.get(s);
+    if (!c) continue;
+    const r = c.r.slice();
+    for (const j of idx) {
+      const k = r[2 * j + 1];
+      let nk = memo.get(k);
+      if (nk === undefined) { const o = c.p.obj(k); apply(o); nk = _pool.put(o); memo.set(k, nk); }
+      r[2 * j + 1] = nk;
+    }
+    _snapSetRefs(s, r, _pool);
+  }
   document.getElementById('applyStyleModal')?.remove();
   _sty = null;
   renderMapElements();
@@ -7016,7 +6919,9 @@ function _copyToDo(elId) {
     const c = JSON.parse(JSON.stringify(el));
     c.sourceId = el.sourceId || el.id;
     c.id = 'e' + (state.nextId++);
-    s.elements.push(c);
+    const cc = _cold.get(s);
+    if (cc) _snapSetRefs(s, cc.r.concat([c.id, _pool.put(c)]), _pool);   // не розгортаючи момент
+    else s.elements.push(c);
   });
   document.getElementById('copyToModal')?.remove();
   renderTimeline();
@@ -7164,26 +7069,133 @@ function setActiveMapId(id) {
 }
 
 // ─── Map data (large — stored in IndexedDB) ──────────────────────────────────
-// Зараз карта зберігається як готовий JSON (Blob) під ключем MAP_JSON_PREFIX.
-// Старий формат — живий об'єкт під MAP_DATA_PREFIX — лише читається: це запис
-// часів до переходу, і він лишається недоторканим як резервна копія.
+// З 07.12.2026 карта лежить у новому форматі (MAP_POOL_PREFIX):
+//   mapchrono_mapk_<id>          — індекс (рядок JSON): дрібні поля стану, для
+//                                   кожного моменту властивості й посилання
+//                                   [id, ключ, …], межі, перелік шматків пулу;
+//   mapchrono_mapk_<id>_c000001… — шматки пулу (до 4 МБ): ключі, довжини, дрібні
+//                                   поля й ArrayBuffer з тілами об'єктів.
+// Збереження дописує лише нові тіла (новий шматок) і переписує індекс — однією
+// транзакцією, тож у базі завжди або старий, або новий стан. Шматки, де живих
+// тіл менше половини, з часом переписуються (ущільнення).
+// Старі ключі (mapchrono_mapj_<id> — JSON-Blob до 07.12, mapchrono_map_<id> — ще
+// старіший) лише читаються при першому відкритті й лишаються як резервна копія.
 const MAP_JSON_PREFIX = 'mapchrono_mapj_';
+const MAP_POOL_PREFIX = 'mapchrono_mapk_';
+const _CHUNK_BYTES = 4 * 1024 * 1024;
+function _chunkKey(mapId, n) { return MAP_POOL_PREFIX + mapId + '_c' + String(n).padStart(6, '0'); }
+function _chunkRange(mapId, below) {
+  // усі шматки карти з номером < below (без below — усі)
+  return IDBKeyRange.bound(_chunkKey(mapId, 0), below ? _chunkKey(mapId, below) : _chunkKey(mapId, 999999), false, !!below);
+}
+
+function idbBatch(puts, dels) {
+  return openIDB().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const os = tx.objectStore(IDB_STORE);
+    for (const [k, v] of puts) os.put(v, k);
+    for (const k of dels || []) os.delete(k);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('запись прервана'));
+  }));
+}
+function idbGetMany(keys) {
+  return openIDB().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readonly');
+    const os = tx.objectStore(IDB_STORE);
+    const out = new Array(keys.length);
+    keys.forEach((k, i) => { const r = os.get(k); r.onsuccess = () => { out[i] = r.result ?? null; }; });
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('чтение прервано'));
+  }));
+}
+function idbKeys(range) {
+  return openIDB().then(db => new Promise((resolve, reject) => {
+    const os = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE);
+    if (!os.getAllKeys) { resolve([]); return; }
+    const r = os.getAllKeys(range);
+    r.onsuccess = () => resolve(r.result || []);
+    r.onerror = () => reject(r.error);
+  }));
+}
 
 // Legacy sync stub — always returns null now; use getMapDataAsync instead
 function getMapData(mapId) { return null; }
 
-// Читання карти: { data, err }. err — причина невдалого читання (для
-// повідомлення в switchToMap); повертається разом із даними, а не через
-// спільну змінну — паралельне читання іншої карти (превью, експорт) її не зітре.
-async function getMapDataAsync(mapId) { return (await _readMapData(mapId)).data; }
-async function _readMapData(mapId) {
+// Читання карти в будь-якому форматі: { data, pool, legacy, err }.
+// data.snapshots у новому форматі — холодні; legacy — звичайні об'єкти.
+async function getMapDataAsync(mapId) { return (await _readMapAny(mapId)).data; }
+async function _readMapAny(mapId) {
   const errText = e => (e && (e.name || e.message)) ? `${e.name || ''} ${e.message || ''}`.trim() : String(e);
   let err = null;
-  // Спершу — дочекатися запису цієї карти (напр. щойно вийшли з неї в список);
-  // не вдалось прочитати — ще раз за мить: Blob міг саме перезаписуватись
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await _waitSaves(mapId);
+      const r = await _readMapPool(mapId);
+      if (r) return r;
+      err = null;
+      break;
+    } catch (e) {
+      console.error('[MapChrono] read map failed' + (attempt ? '' : ', retrying:'), e);
+      err = errText(e);
+      if (!attempt) await new Promise(r => setTimeout(r, 400));
+    }
+  }
+  if (err) return { data: null, err };   // новий формат є, але не читається — старий НЕ підставляємо
+  const old = await _readMapData(mapId);
+  return { data: old.data, err: old.err, legacy: !!old.data };
+}
+async function _readMapPool(mapId) {
+  const raw = await idbGet(MAP_POOL_PREFIX + mapId);
+  if (raw == null) return null;
+  const idx = JSON.parse(raw);
+  const pool = new ElPool();
+  pool.nextChunk = idx.nextChunk || 1;
+  const nums = Array.isArray(idx.chunks) ? idx.chunks : [];
+  const recs = await idbGetMany(nums.map(n => _chunkKey(mapId, n)));
+  recs.forEach((rec, i) => {
+    const n = nums[i];
+    if (!rec || !rec.data) throw new Error('нет части данных карты (' + n + ')');
+    const keys = rec.keys, lens = rec.lens, metas = rec.metas || [];
+    let off = 0;
+    for (let j = 0; j < keys.length; j++) {
+      pool.body.set(keys[j], new Uint8Array(rec.data, off, lens[j]));
+      pool.meta.set(keys[j], metas[j] || null);
+      pool.chunkOf.set(keys[j], n);
+      off += lens[j];
+    }
+    pool.chunks.set(n, { keys, lens });
+  });
+  const missing = k => !pool.body.has(k);
+  const data = idx.st || {};
+  data.snapshots = (idx.snaps || []).map(x => {
+    const s = x.p;
+    if (x.r && _isSnapObj(s)) {
+      for (let i = 1; i < x.r.length; i += 2) if (missing(x.r[i])) throw new Error('в карте не хватает объекта');
+      _snapMakeCold(s, x.r, pool);
+    }
+    return s;
+  });
+  if (idx.bnd) {
+    for (let i = 1; i < idx.bnd.length; i += 2) if (missing(idx.bnd[i])) throw new Error('в карте не хватает границы');
+    data.boundaries = _refsToEls(idx.bnd, pool);
+  }
+  // Шматки, яких немає в індексі (обірваний запис) — прибрати у фоні
+  idbKeys(_chunkRange(mapId)).then(all => {
+    const keep = new Set(nums.map(n => _chunkKey(mapId, n)));
+    const extra = all.filter(k => !keep.has(k));
+    if (extra.length) return _mapChain(mapId, () => idbBatch([], extra));
+  }).catch(() => {});
+  return { data, pool, err: null };
+}
+// Старі формати (лише читання)
+async function _readMapData(mapId) {
+  const errText = e => (e && (e.name || e.message)) ? `${e.name || ''} ${e.message || ''}`.trim() : String(e);
+  let err = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
       const rec = await idbGet(MAP_JSON_PREFIX + mapId);
       if (rec != null) {
         const text = (typeof rec === 'string') ? rec : await rec.text();
@@ -7200,7 +7212,6 @@ async function _readMapData(mapId) {
   try {
     const data = await idbGet(MAP_DATA_PREFIX + mapId);
     if (data) return { data, err };
-    // Migrate old localStorage entry if exists
     const raw = localStorage.getItem(MAP_DATA_PREFIX + mapId);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -7215,90 +7226,367 @@ async function _readMapData(mapId) {
   }
   return { data: null, err };
 }
-
-function compressStateForSave(data) {
-  // Зменшуємо точність координат з ~15 знаків до 5 (достатньо для ~1м точності)
-  // Це зменшує розмір даних на 40-60%
-  try {
-    const clone = JSON.parse(JSON.stringify(data));
-    const roundEl = (el) => {
-      if (el.points) {
-        el.points = el.points.map(p => [
-          Math.round(p[0] * 100000) / 100000,
-          Math.round(p[1] * 100000) / 100000
-        ]);
-      }
-      if (el.latlng) {
-        el.latlng = [
-          Math.round(el.latlng[0] * 100000) / 100000,
-          Math.round(el.latlng[1] * 100000) / 100000
-        ];
-      }
-    };
-    clone.snapshots.forEach(snap => { snap.elements.forEach(roundEl); });
-    if (Array.isArray(clone.boundaries)) clone.boundaries.forEach(roundEl);
-    return clone;
-  } catch(e) {
-    return data; // fallback to original
+// Карта старого формату → холодні моменти в новому пулі (частинами, щоб не
+// підвішувати сторінку; на iPhone War — кілька секунд один раз)
+async function _legacyToPool(data) {
+  const pool = new ElPool();
+  pool.needFull = true;
+  const snaps = Array.isArray(data.snapshots) ? data.snapshots : [];
+  let t0 = performance.now();
+  for (const s of snaps) {
+    if (_isSnapObj(s) && 'elements' in s) _snapFreeze(s, pool);
+    if (performance.now() - t0 > 40) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); }
   }
+  return pool;
 }
 
-// Раніше тут був deep clone усього стану (JSON.stringify+parse) і запис живого
-// об'єкта в IndexedDB — IndexedDB клонує його синхронно, і на великій карті це
-// давало ~1 с фризу через пів секунди після кожної дії. Тепер JSON складається
-// з кешованих шматків (_serState) і пишеться Blob-ом, який браузер не клонує.
-// Запис рядком для Safari свідомо НЕ ввімкнено (02.12.2026): на карті 130 МБ це
-// при кожному збереженні ще ~260 МБ рядка + його копія в пам'яті iPhone, а
-// нечитабельний Blob у Safari — лише гіпотеза. Якщо switchToMap колись покаже
-// помилку читання Blob — тоді ввімкнути: navigator.vendor !== 'Apple Computer, Inc.'
-let _idbBlobOk = true;
-const _saveSeq = {};
-function saveMapData(mapId, data) {
-  let parts;
-  try { parts = _serState(data, 'save'); }
-  catch(e) {
-    console.error('[MapChrono] serialize error, fallback to full clone:', e);
-    parts = [JSON.stringify(compressStateForSave(data))];
+// Записи однієї карти йдуть строго по черзі
+const _mapChains = {};
+function _mapChain(mapId, fn) {
+  const prev = _mapChains[mapId] || Promise.resolve();
+  const p = prev.catch(() => {}).then(fn);
+  _mapChains[mapId] = p.catch(() => {});
+  return p;
+}
+
+// Зібрати запис: індекс + нові шматки. Синхронно — фіксує стан на цю мить.
+function _mapBuildWrite(mapId, data, pool, full) {
+  const st = {};
+  for (const k of Object.keys(data)) if (k !== 'snapshots' && k !== 'boundaries') st[k] = data[k];
+  const live = new Set();
+  const snaps = [];
+  for (const s of (Array.isArray(data.snapshots) ? data.snapshots : [])) {
+    if (!_isSnapObj(s)) continue;
+    const r = 'elements' in s ? _snapRefs(s, pool) : null;
+    if (r) for (let i = 1; i < r.length; i += 2) live.add(r[i]);
+    snaps.push({ p: _snapPropsObj(s), r });
   }
-  const key = MAP_JSON_PREFIX + mapId;
-  const seq = _saveSeq[mapId] = (_saveSeq[mapId] || 0) + 1;
-  const blob = new Blob(parts, { type: 'application/json' });
-  // Рядок збирається асинхронно — пишемо, лише якщо за цей час не було новішого
-  const putString = () => blob.text().then(t => { if (_saveSeq[mapId] === seq) return idbSet(key, t); });
-  const p = _idbBlobOk
-    ? idbSet(key, blob).catch(e => {
-        // Blob у IndexedDB підтримується не скрізь — далі пишемо рядком
-        _idbBlobOk = false;
-        console.warn('[MapChrono] Blob save failed, switching to string:', e);
-        if (_saveSeq[mapId] !== seq) return; // уже пішло новіше збереження
-        return putString();
-      })
-    : putString();
-  // Повертаємо проміс запису — імпорт/дубль чекають його, перш ніж відкрити карту
-  const done = p.then(() => true, e => {
-    console.error('[MapChrono] IDB save error:', e);
-    toast(`Ошибка сохранения в IndexedDB: ${e.message}`, 'err');
-    return false;
+  const bnd = Array.isArray(data.boundaries) ? _elsToRefs(data.boundaries, pool) : null;
+  if (bnd) for (let i = 1; i < bnd.length; i += 2) live.add(bnd[i]);
+
+  let need = [], drop = [];
+  if (full) {
+    need = Array.from(live);
+  } else {
+    for (const k of live) if (!pool.chunkOf.has(k)) need.push(k);
+    // Ущільнення: мертвих тіл > 30% і > 4 МБ — переписати шматки, де живих < половини
+    let total = 0, dead = 0;
+    const perChunk = [];
+    for (const [n, c] of pool.chunks) {
+      let all = 0, alive = 0;
+      for (let i = 0; i < c.keys.length; i++) { all += c.lens[i]; if (live.has(c.keys[i]) && pool.chunkOf.get(c.keys[i]) === n) alive += c.lens[i]; }
+      total += all; dead += all - alive;
+      perChunk.push([n, c, all, alive]);
+    }
+    if (dead > 4 * 1024 * 1024 && dead > 0.3 * total) {
+      for (const [n, c, all, alive] of perChunk) {
+        if (alive >= all / 2) continue;
+        drop.push(n);
+        for (const k of c.keys) if (live.has(k) && pool.chunkOf.get(k) === n) need.push(k);
+      }
+    }
+  }
+  // Нові шматки
+  const recs = [];
+  let cur = null;
+  for (const k of need) {
+    const b = pool.body.get(k);
+    if (!b) throw new Error('нет тела объекта ' + k);
+    if (!cur || (cur.size + b.length > _CHUNK_BYTES && cur.keys.length)) {
+      cur = { n: pool.nextChunk++, keys: [], lens: [], metas: [], parts: [], size: 0 };
+      recs.push(cur);
+    }
+    cur.keys.push(k); cur.lens.push(b.length); cur.metas.push(pool.meta.get(k) || null); cur.parts.push(b); cur.size += b.length;
+  }
+  const firstNew = recs.length ? recs[0].n : pool.nextChunk;
+  // Пул запам'ятовує новий розклад одразу: наступне збереження (ще до кінця цього
+  // запису) не продублює тих самих тіл. Якщо запис не вдасться — needFull.
+  if (full) { pool.chunks.clear(); pool.chunkOf.clear(); }
+  for (const n of drop) {
+    const c = pool.chunks.get(n);
+    if (c) for (const k of c.keys) if (pool.chunkOf.get(k) === n) pool.chunkOf.delete(k);
+    pool.chunks.delete(n);
+  }
+  const chunkPuts = recs.map(c => {
+    const buf = new Uint8Array(c.size);
+    let o = 0;
+    for (const p of c.parts) { buf.set(p, o); o += p.length; }
+    pool.chunks.set(c.n, { keys: c.keys, lens: c.lens });
+    for (const k of c.keys) pool.chunkOf.set(k, c.n);
+    return [_chunkKey(mapId, c.n), { keys: c.keys, lens: c.lens, metas: c.metas, data: buf.buffer }];
   });
-  // Поки запис іде, читати цю карту не можна: у Safari Blob, який саме
-  // перезаписується, читається з помилкою (а карта на iPhone пишеться секундами)
-  const set = _savesInFlight[mapId] || (_savesInFlight[mapId] = new Set());
-  set.add(done);
-  done.then(() => set.delete(done));
-  return done;
+  const index = JSON.stringify({ v: 1, st, snaps, bnd, chunks: Array.from(pool.chunks.keys()), nextChunk: pool.nextChunk });
+  return { index, chunkPuts, drop: drop.map(n => _chunkKey(mapId, n)), full, firstNew, gen: pool.gen };
 }
+// Виконати запис. Звичайне збереження — одна транзакція; повний запис — спершу
+// шматки (по кілька), потім індекс разом з видаленням усіх старіших шматків.
+async function _mapRunWrite(mapId, w, pool) {
+  if (pool && pool.gen !== w.gen) throw new Error('пропущено после ошибки записи');
+  const indexPut = [MAP_POOL_PREFIX + mapId, w.index];
+  if (!w.full) { await idbBatch(w.chunkPuts.concat([indexPut]), w.drop); return; }
+  for (let i = 0; i < w.chunkPuts.length; i += 3) await idbBatch(w.chunkPuts.slice(i, i + 3));
+  await idbBatch([indexPut], [_chunkRange(mapId, w.firstNew)]);
+}
+
 const _savesInFlight = {};
 function _waitSaves(mapId) {
   const set = _savesInFlight[mapId];
   return set && set.size ? Promise.all(Array.from(set)) : Promise.resolve();
 }
+let _saveRetryTimer = null;
+// Записати карту. data === state відкритої карти — дописується в її пул; інші дані
+// (нова порожня карта, імпорт, старий формат) — записуються повністю.
+function saveMapData(mapId, data, poolArg) {
+  const isOpen = data === state && mapId === activeMapId;
+  const pool = poolArg || (isOpen ? _pool : new ElPool());
+  let w;
+  try { w = _mapBuildWrite(mapId, data, pool, !isOpen || pool.needFull); }
+  catch (e) {
+    console.error('[MapChrono] build save failed:', e);
+    toast(`Ошибка сохранения: ${e.message}`, 'err');
+    return Promise.resolve(false);
+  }
+  if (isOpen) {
+    pool.needFull = false;
+    // Нічого не змінилось (згортання вкладки, повторне збереження) — не писати
+    if (!w.full && !w.chunkPuts.length && !w.drop.length && w.index === pool.lastIndex) return Promise.resolve(true);
+    pool.lastIndex = w.index;
+  }
+  const done = _mapChain(mapId, () => _mapRunWrite(mapId, w, isOpen ? pool : null)).then(() => {
+    if (isOpen && pool === _pool && (pool.body.size > _poolGcSize * 1.25 + 200)) _poolGC();
+    return true;
+  }, e => {
+    console.error('[MapChrono] IDB save error:', e);
+    if (isOpen) {
+      if (pool.gen === w.gen) { pool.gen++; pool.needFull = true; }
+      // один повтор через пару секунд — уже повним записом
+      clearTimeout(_saveRetryTimer);
+      if (!/пропущено/.test(e && e.message || '')) {
+        toast(`Ошибка сохранения в IndexedDB: ${e && e.message || e}`, 'err');
+        _saveRetryTimer = setTimeout(() => { if (activeMapId === mapId) saveNow(); }, 2500);
+      }
+    } else {
+      toast(`Ошибка сохранения в IndexedDB: ${e && e.message || e}`, 'err');
+    }
+    return false;
+  });
+  const set = _savesInFlight[mapId] || (_savesInFlight[mapId] = new Set());
+  set.add(done);
+  done.then(() => set.delete(done));
+  return done;
+}
+
+// Копія карти прямо в базі (без розбору): шматки як є, індекс — з новою назвою
+async function _mapCopyStorage(srcId, dstId, patchFn) {
+  await _waitSaves(srcId);
+  const raw = await idbGet(MAP_POOL_PREFIX + srcId);
+  if (raw == null) return false;
+  const idx = JSON.parse(raw);
+  const nums = Array.isArray(idx.chunks) ? idx.chunks : [];
+  for (let i = 0; i < nums.length; i += 3) {
+    const part = nums.slice(i, i + 3);
+    const recs = await idbGetMany(part.map(n => _chunkKey(srcId, n)));
+    if (recs.some(r => !r)) throw new Error('нет части данных карты');
+    await idbBatch(part.map((n, j) => [_chunkKey(dstId, n), recs[j]]));
+  }
+  idx.st = idx.st || {};
+  if (patchFn) patchFn(idx.st);
+  await idbBatch([[MAP_POOL_PREFIX + dstId, JSON.stringify(idx)]]);
+  return true;
+}
 
 function deleteMapData(mapId) {
-  [MAP_JSON_PREFIX, MAP_DATA_PREFIX].forEach(prefix => {
-    idbDelete(prefix + mapId).catch(e => {
-      console.error('[MapChrono] IDB delete error:', e);
-    });
+  _mapChain(mapId, () => idbBatch([], [MAP_JSON_PREFIX + mapId, MAP_DATA_PREFIX + mapId, MAP_POOL_PREFIX + mapId, _chunkRange(mapId)]))
+    .catch(e => console.error('[MapChrono] IDB delete error:', e));
+}
+
+// ─── ПОТОКОВИЙ ІМПОРТ JSON (07.12.2026) ───
+// Раніше файл читався цілком (FileReader → один рядок → JSON.parse усього):
+// 300 МБ DeepState — це ~600 МБ рядка й ще більше об'єктів, iPhone не витримував.
+// Тепер файл іде шматками по 4 МБ, момент за моментом розбирається й одразу
+// перекладається в пул (однакові об'єкти — одне тіло), а в пам'яті весь файл
+// ніколи не лежить. Формат файлу той самий (і відступи, і будь-який порядок ключів).
+async function _streamMapJson(file, onTop, onSnap, onProgress) {
+  const CH = 4 * 1024 * 1024;
+  const dec = new TextDecoder('utf-8');
+  // stage: 0 до кореня; 1 чекаємо ключ; 2 ':'; 3 значення; 4 у значенні; 5 після значення;
+  //        6 у масиві snapshots між елементами; 7 у моменті; 9 кінець
+  let stage = 0, depth = 0, inStr = false, esc = false;
+  let key = '', kind = 0;          // kind значення: 1 об'єкт/масив, 2 рядок, 3 примітив
+  let parts = null, from = -1;     // захоплення тексту між шматками
+  let keyMode = false;
+  const take = (t, end) => { const s = (parts.length ? parts.join('') : '') + t.slice(from, end); parts = null; from = -1; return s; };
+  let pos = 0;
+  while (pos < file.size) {
+    const buf = await file.slice(pos, pos + CH).arrayBuffer();
+    if (!buf.byteLength) break;
+    pos += buf.byteLength;
+    // останній шматок — без stream: декодер віддає й хвіст незакінченого символу
+    const t = dec.decode(new Uint8Array(buf), { stream: pos < file.size });
+    if (parts) from = 0;
+    const n = t.length;
+    for (let i = 0; i < n; i++) {
+      const c = t.charCodeAt(i);
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === 92) esc = true;
+        else if (c === 34) {
+          inStr = false;
+          if (keyMode) { keyMode = false; key = JSON.parse(take(t, i + 1)); stage = 2; }
+          else if (kind === 2 && (stage === 4 || stage === 7) && depth === (stage === 4 ? 1 : 2)) {
+            const raw = take(t, i + 1);
+            kind = 0;
+            if (stage === 4) { onTop(key, JSON.parse(raw)); stage = 5; } else { await onSnap(raw); stage = 6; }
+          }
+        }
+        continue;
+      }
+      const ws = c === 32 || c === 10 || c === 13 || c === 9;
+      // примітив закінчується на пробілі, комі чи дужці — цей символ розбираємо далі
+      if (kind === 3 && (stage === 4 || stage === 7) && (ws || c === 44 || c === 125 || c === 93)) {
+        const raw = take(t, i).trim();
+        if (stage === 4) { onTop(key, JSON.parse(raw)); stage = 5; } else { await onSnap(raw); stage = 6; }
+        kind = 0;
+      }
+      if (stage === 4 || stage === 7) {
+        if (kind === 1) {
+          if (c === 34) inStr = true;
+          else if (c === 123 || c === 91) depth++;
+          else if (c === 125 || c === 93) {
+            depth--;
+            if (depth === (stage === 4 ? 1 : 2)) {
+              const raw = take(t, i + 1);
+              kind = 0;
+              if (stage === 4) { onTop(key, JSON.parse(raw)); stage = 5; } else { await onSnap(raw); stage = 6; }
+            }
+          }
+        }
+        continue;
+      }
+      if (ws) continue;
+      switch (stage) {
+        case 0:
+          if (c !== 123) throw new Error('это не файл карты (нет { в начале)');
+          depth = 1; stage = 1; break;
+        case 1:
+          if (c === 34) { inStr = true; keyMode = true; parts = []; from = i; }
+          else if (c === 125) { depth = 0; stage = 9; }
+          else if (c !== 44) throw new Error('неожиданный символ в файле');
+          break;
+        case 2:
+          if (c !== 58) throw new Error('неожиданный символ в файле');
+          stage = 3; break;
+        case 3:
+          if (key === 'snapshots' && c === 91) { onTop('snapshots', []); depth = 2; stage = 6; break; }
+          parts = []; from = i; stage = 4;
+          if (c === 123 || c === 91) { kind = 1; depth++; }
+          else if (c === 34) { kind = 2; inStr = true; }
+          else kind = 3;
+          break;
+        case 5:
+          if (c === 44) stage = 1;
+          else if (c === 125) { depth = 0; stage = 9; }
+          else throw new Error('неожиданный символ в файле');
+          break;
+        case 6:
+          if (c === 44) break;
+          if (c === 93) { depth = 1; stage = 5; break; }
+          parts = []; from = i; stage = 7;
+          if (c === 123 || c === 91) { kind = 1; depth++; }
+          else if (c === 34) { kind = 2; inStr = true; }
+          else kind = 3;
+          break;
+        case 9:
+          break;
+      }
+    }
+    if (parts) parts.push(t.slice(from));
+    if (onProgress) onProgress(pos, file.size);
+  }
+  if (stage !== 9) throw new Error('файл обрывается — он скачан не полностью?');
+}
+
+let _importBusy = false;
+async function _importJsonFile(file) {
+  if (_importBusy) { toast('Импорт уже идёт', 'warn'); return; }
+  _importBusy = true;
+  const bar = _importProgress(file.name);
+  let newId = null;
+  try { newId = await _importJsonBuild(file, bar); }
+  catch (e) {
+    console.error('[MapChrono] import failed:', e);
+    toast('Ошибка импорта: ' + (e && e.message || e), 'err');
+  } finally {
+    _importBusy = false;
+    bar.close();
+  }
+  // Відкриваємо вже після імпорту: його пул до цього моменту звільнено, і в
+  // пам'яті не лежать дві копії карти одночасно
+  if (newId) await openMap(newId);
+}
+// Розібрати файл і записати нову карту; повертає її id (або null)
+async function _importJsonBuild(file, bar) {
+  const pool = new ElPool();
+  const st = {};
+  const snaps = [];
+  let bnd = null, bad = 0, nEls = 0, hasSnaps = false;
+  await _streamMapJson(file,
+    (k, v) => {
+      if (k === 'snapshots') { hasSnaps = Array.isArray(v); return; }
+      if (k === 'boundaries' && Array.isArray(v)) { bnd = _elsToRefs(v, pool); return; }
+      st[k] = v;
+    },
+    async raw => {
+      hasSnaps = true;
+      const s = JSON.parse(raw);
+      if (!_isSnapObj(s)) { bad++; return; }
+      const els = Array.isArray(s.elements) ? s.elements : [];
+      const r = _elsToRefs(els, pool);
+      nEls += els.length;
+      delete s.elements;
+      snaps.push({ s, r });
+      if (snaps.length % 25 === 0) await new Promise(res => setTimeout(res, 0));   // дати сторінці подихати
+    },
+    (done, total) => bar.set(done / total));
+  if (!hasSnaps) { toast('Неверный формат файла', 'err'); return null; }
+  const name = _uniqueMapName(String(st.mapName || file.name.replace(/\.json$/i, '') || 'Импорт').trim() || 'Импорт');
+  st.mapName = name;
+  const data = Object.assign({}, st);
+  data.snapshots = snaps.map(x => { _snapMakeCold(x.s, x.r, pool); return x.s; });
+  if (bnd) data.boundaries = _refsToEls(bnd, pool);
+  const newId = generateMapId();
+  const now = Date.now();
+  let preview = '';
+  try { preview = _mapPreviewSvg(data); } catch (e) {}
+  bar.set(1, 'Сохраняю…');
+  const ok = await saveMapData(newId, data, pool);
+  if (!ok) {
+    deleteMapData(newId);
+    toast(`Импорт «${name}» не сохранился — карта не добавлена`, 'err');
+    return null;
+  }
+  const idx = getMapsIndex();
+  idx.push({
+    id: newId, name, color: MAP_COLORS[idx.length % MAP_COLORS.length],
+    createdAt: now, updatedAt: now, openedAt: now,
+    snapCount: data.snapshots.length, elCount: nEls, preview,
   });
+  saveMapsIndex(idx);
+  if (bad) toast(`Пропущено повреждённых моментов: ${bad}`, 'warn');
+  return newId;
+}
+// Полоска «Импорт…» поверх сторінки — великий файл читається десятки секунд
+function _importProgress(name) {
+  const el = document.createElement('div');
+  el.className = 'import-progress';
+  el.innerHTML = `<div class="ip-title">Импорт</div><div class="ip-name"></div><div class="ip-bar"><i></i></div><div class="ip-pct">0%</div>`;
+  el.querySelector('.ip-name').textContent = name;
+  document.body.appendChild(el);
+  const fill = el.querySelector('.ip-bar i'), pct = el.querySelector('.ip-pct');
+  return {
+    set(f, text) { const p = Math.round(Math.max(0, Math.min(1, f)) * 100); fill.style.width = p + '%'; pct.textContent = text || (p + '%'); },
+    close() { el.remove(); },
+  };
 }
 
 function generateMapId() {
@@ -7343,12 +7631,13 @@ function saveNow() {
       }
       return;
     }
+    _hotTrim();   // розгорнутим лишається лише поточний момент
     saveMapData(activeMapId, state);
     localStorage.setItem('mapchrono_settings', JSON.stringify({ moveLocked, lockTypes }));
     if (meta) {
       meta.name = state.mapName || 'Без названия';
       meta.snapCount = state.snapshots ? state.snapshots.length : 0;
-      meta.elCount = state.snapshots ? state.snapshots.reduce((a, s) => a + s.elements.length, 0) : 0;
+      meta.elCount = state.snapshots ? state.snapshots.reduce((a, s) => a + _snapLen(s), 0) : 0;
       meta.updatedAt = Date.now();
       try { meta.preview = _mapPreviewSvg(state); } catch(e) { console.warn('[MapChrono] preview error:', e); }
       saveMapsIndex(index);
@@ -7360,7 +7649,6 @@ function saveNow() {
   } catch(e) { console.error('[MapChrono] Save error:', e); }
 }
 function saveState() {
-  _serMarkHot();   // щойно змінили поточний момент
   _invalidateSnapCache();
   // Дебаунс: saveNow робить повний deep-clone стану + запис в IndexedDB —
   // на великих картах це помітно фрізить кожну дію. Втрата даних при швидкому
@@ -7370,10 +7658,8 @@ function saveState() {
   saveTimer = setTimeout(saveNow, 500);
 }
 
-// Зберігати негайно при закритті або оновленні сторінки
-// Тут — повний прохід відбитків (_serForceFull): підстраховка до швидкого шляху.
-// Без відкритої карти saveNow нічого не пише — тоді й прапорець не ставимо.
-function _saveNowFull() { if (activeMapId) _serForceFull = true; saveNow(); }
+// Зберігати негайно при закритті або оновленні сторінки (без змін запис пропускається)
+function _saveNowFull() { saveNow(); }
 window.addEventListener('beforeunload', _saveNowFull);
 window.addEventListener('pagehide', _saveNowFull);
 // Зберігати коли вкладка йде у фон (мобільні браузери)
@@ -7467,8 +7753,8 @@ let _switchMapTok = 0;
 async function switchToMap(mapId) {
   if (mapId === activeMapId) return;
 
-  // Save current map first — повним проходом: потім її вже ніщо не перезбереже
-  if (activeMapId) { _serForceFull = true; saveNow(); }   // з тим самим захистом від порожньої
+  // Save current map first — з тим самим захистом від порожньої
+  if (activeMapId) saveNow();
 
   const index = getMapsIndex();
   const meta = index.find(m => m.id === mapId);
@@ -7496,9 +7782,18 @@ async function switchToMap(mapId) {
   if (newTerrVisible) clearNewTerrLayers();
   updateUndoRedoBtns();
 
-  // Load new map (async — IndexedDB)
-  const { data: mapData, err: readErr } = await _readMapData(mapId);
+  // Load new map (async — IndexedDB). Новий формат — холодні моменти в пулі;
+  // старий (JSON-Blob до 07.12.2026) — перекладається в пул і при першому ж
+  // збереженні пишеться в новий формат (старий запис лишається копією).
+  const read = await _readMapAny(mapId);
   if (tok !== _switchMapTok) return 'stale';   // поки читали, відкрили іншу карту
+  let { data: mapData, err: readErr } = read;
+  let newPool = read.pool || null;
+  if (mapData && read.legacy && !readErr) {
+    try { newPool = await _legacyToPool(mapData); }
+    catch (e) { console.error('[MapChrono] legacy convert failed:', e); readErr = (e && e.message) || String(e); }
+    if (tok !== _switchMapTok) return 'stale';
+  }
   // Не прочиталась (або даних немає, хоча в списку вона не порожня) — НЕ
   // відкриваємо порожньою: інакше перше ж збереження затре справжню карту.
   // Помилка читання JSON — теж не відкриваємо, навіть якщо знайшовся запис
@@ -7520,6 +7815,9 @@ async function switchToMap(mapId) {
   } else {
     state = { mapName: meta.name, snapshots: [], currentSnapId: null, nextId: 1 };
   }
+  _pool = newPool || new ElPool();
+  if (!newPool) _pool.needFull = true;
+  _poolGcSize = _pool.body.size;
   activeMapId = mapId;
   setActiveMapId(mapId);
   // Назва — зі списку карт: її могли перейменувати зі списку, поки карта була закрита
@@ -7530,7 +7828,8 @@ async function switchToMap(mapId) {
   renderMapElements();
   renderRightPanel();
   restoreMapView();
-  scheduleSerialWarmup();
+  // Карта зі старого формату — одразу записати в новий (повним записом)
+  if (read.legacy) saveNow();
 }
 
 // ═══════════════════════════════════════════════
@@ -7697,7 +7996,7 @@ async function _mhFillMissingPreviews() {
       m.preview = data ? _mapPreviewSvg(data) : '';
       if (data && Array.isArray(data.snapshots)) {
         m.snapCount = data.snapshots.length;
-        m.elCount = data.snapshots.reduce((a, s) => a + ((s && s.elements) || []).length, 0);
+        m.elCount = data.snapshots.reduce((a, s) => a + _snapLen(s), 0);
       }
       saveMapsIndex(idx);
       const thumb = document.querySelector(`.mh-card[data-id="${m.id}"] .mh-thumb`);
@@ -7717,7 +8016,8 @@ function _svgColor(c, fallback) {
 function _mapPreviewSvg(st) {
   const snaps = (st && Array.isArray(st.snapshots)) ? st.snapshots : [];
   const snap = snaps[snaps.length - 1];
-  if (!snap || !Array.isArray(snap.elements) || !snap.elements.length) return '';
+  const snapEls = snap ? _snapElsRO(snap) : [];   // холодний момент не розгортаємо
+  if (!snapEls.length) return '';
   const W = 200, H = 125, PAD = 8;
   const proj = p => {
     const lat = Math.max(-85, Math.min(85, +p[0])) * Math.PI / 180;
@@ -7725,7 +8025,7 @@ function _mapPreviewSvg(st) {
   };
   // Полігон — усі кільця (анклави й дірки; дірки вирізає fill-rule evenodd)
   const shapes = [];
-  for (const el of snap.elements) {
+  for (const el of snapEls) {
     if (!el || el.hidden) continue;
     if (el.type === 'polygon' && Array.isArray(el.points) && el.points.length >= 2) {
       const rings = polyParts(el).flat().filter(r => Array.isArray(r) && r.length >= 3);
@@ -7868,17 +8168,30 @@ async function duplicateMap(mapId) {
   const index = getMapsIndex();
   const meta = index.find(m => m.id === mapId);
   if (!meta) return;
-  const srcData = mapId === activeMapId ? state : await getMapDataAsync(mapId);
-  if (!srcData) { toast('Не удалось прочитать карту', 'err'); return; }
   const newId = generateMapId();
   const newName = _uniqueMapName(meta.name + ' (копия)');
-  // Deep copy + reassign IDs to avoid conflicts
-  const newData = JSON.parse(JSON.stringify(srcData));
-  newData.mapName = newName;
-  newData.nextId = (newData.nextId || 1) + 10000;
+  // Відкрита карта — спершу дописати свіжі правки
+  if (mapId === activeMapId) { saveNow(); await _waitSaves(mapId); }
+  // Новий формат копіюється прямо в базі, шматками (без розбору всієї карти);
+  // старий — читається й записується вже в новому
+  let ok = false;
+  try {
+    ok = await _mapCopyStorage(mapId, newId, st => { st.mapName = newName; st.nextId = (st.nextId || 1) + 10000; });
+    if (!ok) {
+      const srcData = await getMapDataAsync(mapId);
+      if (!srcData) { toast('Не удалось прочитать карту', 'err'); return; }
+      const newData = Object.assign({}, srcData, { mapName: newName, nextId: (srcData.nextId || 1) + 10000 });
+      ok = await saveMapData(newId, newData);
+    }
+  } catch (e) {
+    console.error('[MapChrono] duplicate failed:', e);
+    toast('Не удалось скопировать карту: ' + (e && e.message || e), 'err');
+    deleteMapData(newId);
+    return;
+  }
   // У список — лише коли дані вже записані: інакше (вкладку закрило / Safari не
   // дописав) лишався запис «1850 моментов» без даних — «данных карты нет»
-  if (!(await saveMapData(newId, newData))) return;
+  if (!ok) { deleteMapData(newId); return; }
   const idx = getMapsIndex();
   idx.push({
     id: newId, name: newName, color: MAP_COLORS[idx.length % MAP_COLORS.length],
@@ -7998,6 +8311,7 @@ function _unloadMap() {
   activeMapId = null;
   _viewRestored = false;
   state = { mapName: '', snapshots: [], currentSnapId: null, nextId: 1 };
+  _pool = new ElPool();
   undoStack = []; redoStack = [];
   clearHistoryBlobStore();
   updateUndoRedoBtns();
@@ -8018,21 +8332,17 @@ async function exportMapById(id) {
 function homeImport(event) {
   const file = event.target.files[0];
   if (!file) return;
+  event.target.value = '';
+  // JSON — потоком, по моменту (файл будь-якого розміру); KML — як раніше
+  if (!/\.kml$/i.test(file.name)) { _importJsonFile(file); return; }
   const reader = new FileReader();
   reader.onload = async e => {
     try {
-      if (/\.kml$/i.test(file.name)) {
-        await createNewMap(file.name.replace(/\.kml$/i, ''));
-        importKML(e.target.result, file.name);
-      } else {
-        const data = JSON.parse(e.target.result);
-        if (!data.snapshots) { toast('Неверный формат файла', 'err'); return; }
-        importJsonAsNewMap(data, file.name);
-      }
+      await createNewMap(file.name.replace(/\.kml$/i, ''));
+      importKML(e.target.result, file.name);
     } catch(err) { toast('Ошибка импорта: ' + err.message, 'err'); }
   };
   reader.readAsText(file);
-  event.target.value = '';
 }
 
 // ─── НАЗВА ВІДКРИТОЇ КАРТИ: заголовок вкладки й підпис у меню 📁 ───
@@ -8049,51 +8359,20 @@ function escHtml(s) {
 }
 
 // importData handles both JSON and KML
+// JSON імпортується окремою новою картою (раніше він мовчки замінював поточну
+// карту цілком — одне невдале натискання, і вся робота зникала). JSON читається
+// потоком, по моменту (_importJsonFile) — файл будь-якого розміру.
 function importData(event) {
   const file = event.target.files[0];
   if (!file) return;
+  event.target.value = '';
+  if (!file.name.toLowerCase().endsWith('.kml')) { _importJsonFile(file); return; }
   const reader = new FileReader();
   reader.onload = function(e) {
-    try {
-      if (file.name.toLowerCase().endsWith('.kml')) {
-        importKML(e.target.result, file.name);
-      } else {
-        const imported = JSON.parse(e.target.result);
-        if (!imported.snapshots) { toast('Неверный формат файла', 'err'); return; }
-        importJsonAsNewMap(imported, file.name);
-      }
-    } catch(err) { toast('Ошибка импорта: ' + err.message, 'err'); }
+    try { importKML(e.target.result, file.name); }
+    catch(err) { toast('Ошибка импорта: ' + err.message, 'err'); }
   };
   reader.readAsText(file);
-  event.target.value = '';
-}
-
-// JSON імпортується окремою новою картою. Раніше він мовчки замінював поточну
-// карту цілком — одне невдале натискання, і вся робота зникала.
-function importJsonAsNewMap(data, fileName) {
-  const index = getMapsIndex();
-  const name = _uniqueMapName(String(data.mapName || fileName.replace(/\.json$/i, '') || 'Импорт').trim() || 'Импорт');
-  data.mapName = name;
-  const newId = generateMapId();
-  const now = Date.now();
-  let preview = '';
-  try { preview = _mapPreviewSvg(data); } catch(e) {}
-  const entry = {
-    id: newId, name, color: MAP_COLORS[index.length % MAP_COLORS.length],
-    createdAt: now, updatedAt: now, openedAt: now,
-    snapCount: data.snapshots.length,
-    elCount: data.snapshots.reduce((a, s) => a + ((s && s.elements) || []).length, 0),
-    preview,
-  };
-  // Спершу дані, потім запис у списку: якщо запис не вдався (або Safari закрив
-  // вкладку посеред великого імпорту), у списку не лишиться карти без даних
-  Promise.resolve(saveMapData(newId, data)).then(ok => {
-    if (!ok) { toast(`Импорт «${name}» не сохранился — карта не добавлена`, 'err'); return; }
-    const idx = getMapsIndex();
-    idx.push(entry);
-    saveMapsIndex(idx);
-    openMap(newId);
-  });
 }
 
 // ─── МЕНЮ «ФАЙЛ» ───
@@ -8163,6 +8442,7 @@ function deleteAll() {
   if (activeTool !== 'select') setTool('select');
   undoStack = []; redoStack = [];
   clearHistoryBlobStore();
+  _poolGC();
   updateUndoRedoBtns();
 
   renderTimeline();
@@ -8184,30 +8464,74 @@ function exportData() {
 function _downloadJson(data, name) {
   _downloadBlob(new Blob(_jsonExportParts(data), { type: 'application/json' }), (name || 'mapchrono') + '.json');
 }
-// Відкрита карта — ті самі кешовані шматки, що й автозбереження (готові, без
-// нової пам'яті; точки округлені до 5 знаків, ~1 м, — так вони вже й зберігаються).
-// Інша карта (експорт зі списку «Мої карти») — по моменту за раз, повз кеш:
-// інакше прибирання кешу викинуло б шматки відкритої карти.
+// Файл складається з готових шматків: тіла об'єктів беруться з пулу як є
+// (UTF-8, без копіювання й без розгортання моментів), живі — серіалізуються.
+// Точки округлені до 5 знаків (~1 м) — так вони й зберігаються.
 function _jsonExportParts(data) {
-  if (data === state || (data && data.snapshots === state.snapshots)) {
-    try { return _serState(data, 'save'); }
-    catch(e) { console.error('[MapChrono] export serialize error, fallback:', e); }
-  }
   const out = ['{'];
   let first = true;
   for (const k of Object.keys(data)) {
     const v = data[k];
-    const js = (k === 'snapshots' || k === 'boundaries') && Array.isArray(v) ? null : JSON.stringify(v);
+    if ((k === 'snapshots' || k === 'boundaries') && Array.isArray(v)) {
+      out.push((first ? '' : ',') + JSON.stringify(k) + ':[');
+      first = false;
+      for (let i = 0; i < v.length; i++) {
+        if (i) out.push(',');
+        if (k === 'boundaries') _exportEl(out, v[i]); else _exportSnap(out, v[i]);
+      }
+      out.push(']');
+      continue;
+    }
+    const js = JSON.stringify(v);
     if (js === undefined) continue;
-    out.push((first ? '' : ',') + JSON.stringify(k) + ':');
+    out.push((first ? '' : ',') + JSON.stringify(k) + ':' + js);
     first = false;
-    if (js !== null) { out.push(js); continue; }
-    out.push('[');
-    for (let i = 0; i < v.length; i++) out.push((i ? ',' : '') + (JSON.stringify(v[i]) ?? 'null'));
-    out.push(']');
   }
   out.push('}');
   return out;
+}
+function _exportBody(out, id, body) {
+  if (id === null || id === undefined) { out.push(body); return; }
+  if (body.length <= 2) { out.push('{"id":' + JSON.stringify(id) + '}'); return; }
+  out.push('{"id":' + JSON.stringify(id) + ',');
+  out.push(body.subarray(1));
+}
+function _exportEl(out, el) {
+  const id = (el && typeof el === 'object' && !Array.isArray(el)) ? el.id : null;
+  _exportBody(out, id, _elBody(el));
+}
+function _exportSnap(out, s) {
+  if (!_isSnapObj(s)) { out.push(JSON.stringify(s) ?? 'null'); return; }
+  const c = _cold.get(s);
+  out.push('{');
+  let f = true;
+  for (const k of Object.keys(s)) {
+    if (k === 'elements') {
+      if (c) {
+        out.push((f ? '' : ',') + '"elements":[');
+        for (let i = 0; i < c.r.length; i += 2) {
+          if (i) out.push(',');
+          _exportBody(out, c.r[i], c.p.body.get(c.r[i + 1]));
+        }
+        out.push(']');
+        f = false;
+        continue;
+      }
+      const els = s.elements;
+      if (Array.isArray(els)) {
+        out.push((f ? '' : ',') + '"elements":[');
+        els.forEach((el, i) => { if (i) out.push(','); _exportEl(out, el); });
+        out.push(']');
+        f = false;
+        continue;
+      }
+    }
+    const js = JSON.stringify(s[k]);
+    if (js === undefined) continue;
+    out.push((f ? '' : ',') + JSON.stringify(k) + ':' + js);
+    f = false;
+  }
+  out.push('}');
 }
 // Посилання на файл прибираємо не одразу: на телефоні браузер забирає великий
 // файл уже після click(), і миттєвий revokeObjectURL міг зірвати завантаження.
@@ -8874,10 +9198,11 @@ function exportKML() {
 
   let folders = '';
   state.snapshots.forEach(snap => {
-    if (!snap.elements.length) return;
+    const snapEls = _snapElsRO(snap);   // холодні моменти не розгортаємо
+    if (!snapEls.length) return;
     let placemarks = '';
 
-    snap.elements.forEach(el => {
+    snapEls.forEach(el => {
       const col = el.color || DEFAULT_COLOR;
       const kmlCol = hexToKML(col);
       const kmlColFill = hexToKML(col, '66');
@@ -9031,18 +9356,35 @@ function ntNormColor(c) {
 function ntElColor(el) {
   return ntNormColor(el.fillColor || el.color || el.strokeColor || '');
 }
+// Підходить для «нових територій»: працює і з живим об'єктом, і з дрібними
+// полями холодного (там кількість вершин — __pts)
+function _ntOk(e, color) {
+  return e.type === 'polygon' && !e.hidden && _metaPts(e) >= 3 && (!color || ntElColor(e) === color);
+}
+// Полігони моменту (лише читання): з холодного розбираються тільки потрібні
 function _ntPolys(snap, color) {
-  return snap.elements.filter(e => e.type === 'polygon' && !e.hidden && e.points && e.points.length >= 3 && (!color || ntElColor(e) === color));
+  const c = _cold.get(snap);
+  if (!c) return (Array.isArray(snap.elements) ? snap.elements : []).filter(e => e && _ntOk(e, color));
+  const out = [];
+  for (let i = 0; i < c.r.length; i += 2) {
+    const m = c.p.meta.get(c.r[i + 1]);
+    if (m && _ntOk(m, color)) out.push(c.p.el(c.r[i], c.r[i + 1]));
+  }
+  return out;
+}
+// Перебір без розбору точок — лише дрібні поля
+function _ntEachMeta(snap, color, fn) {
+  _snapEachMeta(snap, m => { if (_ntOk(m, color)) fn(m); });
 }
 function ntGetUsedColors() {
   const seen = new Set();
-  state.snapshots.forEach(s => _ntPolys(s).forEach(e => { const c = ntElColor(e); if (c) seen.add(c); }));
+  state.snapshots.forEach(s => _ntEachMeta(s, null, e => { const c = ntElColor(e); if (c) seen.add(c); }));
   return [...seen];
 }
 // Назва території: найчастіша назва її полігонів (у моменті, або будь-де на карті)
 function ntColorName(color, snap) {
   const count = {};
-  const scan = s => _ntPolys(s, color).forEach(e => { const n = (e.name || '').trim(); if (n) count[n] = (count[n] || 0) + 1; });
+  const scan = s => _ntEachMeta(s, color, e => { const n = (e.name || '').trim(); if (n) count[n] = (count[n] || 0) + 1; });
   if (snap) scan(snap);
   if (!Object.keys(count).length) state.snapshots.forEach(scan);
   let best = '', bestN = 0;
@@ -9802,7 +10144,7 @@ function renderMobTimeline() {
         <div class="snap-dot">${i+1}</div>
         <div class="snap-info">
           <div class="snap-date">${formatDate(snap.date)}${snapSeqBadge(snap)}</div>
-          <div class="snap-count">${snap.elements.length} эл.</div>
+          <div class="snap-count">${_snapLen(snap)} эл.</div>
         </div>
         <button class="snap-del" onclick="event.stopPropagation();openCopySnapModal('${snap.id}')" title="Копировать момент" style="opacity:1;font-size:15px;padding:8px;color:var(--text2);">⧉</button>
         <button class="snap-del" onclick="event.stopPropagation();deleteSnapshot('${snap.id}')" style="opacity:1;font-size:16px;padding:8px;">✕</button>
@@ -9945,7 +10287,6 @@ function renderMobProps() {
     ${typeSpecific}
     <div class="form-group"><label class="form-label">ЗАМЕТКИ</label>
       <textarea class="form-input" style="height:72px;resize:none;" oninput="updateElProp('${el.id}','notes',this.value)" placeholder="Дополнительная информация...">${el.notes||''}</textarea></div>
-    ${zOrderHtml(el, true)}
 `;
 }
 
@@ -10265,22 +10606,15 @@ function executeMerge() {
   if (base.fillColor)   newEl.fillColor   = base.fillColor;
   if (base.fillStyle)   newEl.fillStyle   = base.fillStyle;
   if (base.strokeStyle) newEl.strokeStyle = base.strokeStyle;
-  if (base.sourceId)    newEl.sourceId    = base.sourceId;   // зв'язок з цим об'єктом в інших моментах
   _setPolyParts(newEl, mergedParts, 0);
-
-  // Об'єднаний полігон стає на місце НИЖНЬОГО з вихідних (порядок у списку =
-  // порядок малювання). Раніше він додавався в кінець і лягав поверх усього —
-  // наприклад, обводка звільнених зон перекривала сіру зону.
-  const pickIds = new Set(mergeSelection);
-  let insertAt = snap.elements.findIndex(e => pickIds.has(e.id));
-  if (insertAt < 0) insertAt = snap.elements.length;
 
   // Remove original polygons
   mergeSelection.forEach(id => {
+    snap.elements = snap.elements.filter(e => e.id !== id);
     if (mapLayers[id]) { map.removeLayer(mapLayers[id]); delete mapLayers[id]; }
   });
-  snap.elements = snap.elements.filter(e => !pickIds.has(e.id));
-  snap.elements.splice(Math.min(insertAt, snap.elements.length), 0, newEl);
+
+  snap.elements.push(newEl);
   mergeSelection = [];
   mergeMode = false;
   const mergeBtn = document.getElementById('tool-merge');
@@ -10288,7 +10622,7 @@ function executeMerge() {
   hideMergeBar();
   clearVertexMarkers();
 
-  renderMapElements();   // перемалювати в порядку списку, а не поверх усього
+  addElementToMap(newEl, DEFAULT_COLOR);
   selectElement(newEl.id);
   renderTimeline();
   saveState();
@@ -11477,850 +11811,5 @@ function renderPhotoLibGrid(elId) {} // no longer used inline
 
 
 </script>
-<!-- ═══════════════════════════════════════════════
-     ОФОРМЛЕННЯ «ЯК У MY MAPS» (прототип, лише телефон)
-     Розташування як у Google My Maps: зверху пошук і ряд інструментів,
-     під ними «Обозначения» → бічна панель з мапою, моментом і списком об'єктів;
-     тап по об'єкту → картка над ним (назва, опис, площа/периметр, стиль, правка).
-     Логіка — та сама, що в mapchrono.html: цей блок лише викликає її функції.
-     ═══════════════════════════════════════════════ -->
-<style id="mmSkinCss">
-  html.mm .header, html.mm .mob-float, html.mm #mobNav, html.mm .hist-pill { display: none !important; }
-  html.mm .map-bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important; }
-  html.mm .mob-sheet { bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important; }
-  html.mm .draft-bar { bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important; }
-  html.mm .leaflet-top { top: calc(150px + env(safe-area-inset-top, 0px)) !important; }
-
-  .mm-glass {
-    background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-drop);
-  }
-  #mmTop { position: fixed; z-index: 820; left: 12px; right: 12px; top: calc(10px + env(safe-area-inset-top, 0px));
-    display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
-  #mmTop > * { pointer-events: auto; }
-  .mm-searchrow { display: flex; gap: 8px; width: 100%; align-items: center; }
-  .mm-search { flex: 1; min-width: 0; display: flex; align-items: center; height: 46px; border-radius: 23px; padding: 0 6px 0 16px; }
-  .mm-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text);
-    font: 500 16px var(--font-head); }
-  .mm-search input::placeholder { color: var(--text3); }
-  .mm-search button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #fff; color: #000;
-    display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-  .mm-avatar { width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
-    color: var(--text); cursor: pointer; padding: 0; }
-  .mm-tools { display: flex; gap: 6px; flex-wrap: nowrap; }
-  .mm-grp { display: flex; border-radius: 16px; padding: 3px; gap: 2px; }
-  .mm-grp button { width: 38px; height: 38px; border-radius: 13px; border: 0; background: transparent; color: var(--text);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 0.15s, color 0.15s; }
-  .mm-grp button:disabled { opacity: 0.32; }
-  .mm-grp button.on { background: #fff; color: #000; }
-  .mm-grp .ico { width: 20px; height: 20px; }
-  .mm-legend { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 19px;
-    color: var(--text); font: 600 13px var(--font-head); letter-spacing: 0.04em; cursor: pointer; }
-  .mm-legend .ico { width: 18px; height: 18px; }
-
-  /* Меню «фігура» під кнопкою — як «Добавить линию/фигуру» */
-  #mmShapeMenu { position: fixed; z-index: 900; min-width: 230px; border-radius: 18px; padding: 6px; display: none; }
-  #mmShapeMenu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 12px; border: 0; border-radius: 12px;
-    background: transparent; color: var(--text); font: 500 15px var(--font-head); text-align: left; cursor: pointer; }
-  #mmShapeMenu button:active { background: rgba(255,255,255,0.08); }
-  #mmShapeMenu .ico { width: 20px; height: 20px; color: var(--text2); }
-
-  /* Бічна панель («Обозначения») */
-  #mmScrim { position: fixed; inset: 0; z-index: 940; background: rgba(0,0,0,0.35); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
-  #mmDrawer { position: fixed; z-index: 950; top: 0; bottom: 0; left: 0; width: min(84vw, 360px);
-    border-radius: 0 26px 26px 0; transform: translateX(-104%); transition: transform 0.3s cubic-bezier(0.32,0.72,0,1);
-    display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
-  html.mm-open #mmScrim { opacity: 1; pointer-events: auto; }
-  html.mm-open #mmDrawer { transform: none; }
-  .mmd-head { display: flex; align-items: flex-start; gap: 8px; padding: 18px 12px 6px 20px; }
-  .mmd-title { flex: 1; min-width: 0; font: 700 20px var(--font-head); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
-  .mmd-icon { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--text2);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; }
-  .mmd-icon .ico { width: 19px; height: 19px; }
-  .mmd-sub { padding: 0 20px 12px; font-size: 13px; color: var(--text3); }
-  .mmd-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 12px; margin: 0 8px; border-radius: 18px; background: rgba(255,255,255,0.05); }
-  .mmd-actions button { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border: 0; border-radius: 12px; background: transparent;
-    color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
-  .mmd-actions button:active { background: rgba(255,255,255,0.08); }
-  .mmd-actions .ico { width: 18px; height: 18px; color: var(--text2); }
-  .mmd-moment { display: flex; align-items: center; gap: 4px; margin: 14px 12px 4px; padding: 6px; border-radius: 18px; background: rgba(255,255,255,0.06); }
-  .mmd-moment .mmd-date { flex: 1; text-align: center; cursor: pointer; }
-  .mmd-date b { display: block; font: 700 15px var(--font-head); color: var(--text); }
-  .mmd-date span { font-size: 12px; color: var(--text3); }
-  .mmd-layer { display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px 20px; }
-  .mmd-layer b { flex: 1; font: 600 15px var(--font-head); color: var(--text); }
-  .mmd-layer span { font-size: 12px; color: var(--text3); }
-  .mmd-list { flex: 1; overflow-y: auto; padding: 2px 8px 24px; -webkit-overflow-scrolling: touch; }
-  .mmd-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; cursor: pointer; }
-  .mmd-item:active, .mmd-item.on { background: rgba(255,255,255,0.08); }
-  .mmd-item .nm { flex: 1; min-width: 0; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mmd-item .tp { width: 26px; height: 26px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-  .mmd-empty { padding: 20px; color: var(--text3); font-size: 14px; text-align: center; }
-
-  /* Картка об'єкта над ним (як у My Maps) */
-  .leaflet-popup.mm-pop .leaflet-popup-content-wrapper { background: rgba(28,28,30,0.94); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-drop); border-radius: 22px; color: var(--text); padding: 0; }
-  .leaflet-popup.mm-pop .leaflet-popup-tip { background: rgba(28,28,30,0.94); border: 1px solid var(--glass-edge); box-shadow: none; }
-  .leaflet-popup.mm-pop .leaflet-popup-content { margin: 0; width: auto !important; min-width: 250px; max-width: min(320px, 82vw); }
-  .mmc { padding: 16px 16px 12px; }
-  .mmc-title { font: 700 17px var(--font-head); color: var(--text); word-break: break-word; }
-  .mmc-title.empty { color: var(--text3); font-weight: 500; }
-  .mmc-notes { margin-top: 6px; font-size: 14px; color: var(--text2); line-height: 1.4; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
-  .mmc-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
-  .mmc-stats { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--text3); }
-  .mmc-stats span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .mmc-stats .ico { width: 14px; height: 14px; }
-  .mmc-acts { display: flex; gap: 4px; flex-shrink: 0; }
-  .mmc-acts button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255,255,255,0.08); color: var(--text);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
-  .mmc-acts button.danger { color: #ff6961; }
-  .mmc-acts .ico { width: 18px; height: 18px; }
-  .mmc input, .mmc textarea { width: 100%; box-sizing: border-box; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 12px; color: var(--text); font: 500 16px var(--font-head); padding: 10px 12px; outline: none; }
-  .mmc textarea { margin-top: 8px; height: 84px; resize: none; font-weight: 400; font-size: 15px; }
-  .mmc-btns { display: flex; gap: 8px; margin-top: 12px; }
-  .mmc-btns button { flex: 1; height: 42px; border-radius: 14px; border: 0; font: 600 15px var(--font-head); cursor: pointer;
-    background: rgba(255,255,255,0.1); color: var(--text); }
-  .mmc-btns button.pri { background: #fff; color: #000; }
-  .mmc-style-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font: 600 13px var(--font-head); color: var(--text2); }
-  .mmc-st { padding: 12px 14px 12px; }
-  .mmc-st .mmc-style-h { margin-bottom: 8px; }
-  .mmc-st .color-row { display: grid !important; grid-template-columns: repeat(10, 1fr); gap: 4px; max-height: 58px !important; overflow-y: auto; margin-bottom: 6px; }
-  .mmc-st .color-swatch { width: auto !important; height: auto !important; aspect-ratio: 1; border-radius: 6px !important; transform: none !important; }
-  .mmc-st .color-swatch.selected { outline: 2px solid var(--text); outline-offset: 1px; }
-  .mmc-st .color-swatch.color-add { display: flex; align-items: center; justify-content: center; font-size: 12px; position: relative; }
-  .mmc-sec { padding: 6px 0 2px; border-top: 1px solid rgba(0,0,0,0.06); }
-  .mmc-sec-h { display: flex; align-items: center; justify-content: space-between; font: 600 14px var(--font-head); color: var(--text); margin-bottom: 2px; }
-  .mmc-sec .ios-sw { width: 42px; height: 26px; border-radius: 13px; }
-  .mmc-sec .ios-sw i { width: 22px; height: 22px; }
-  .mmc-sec .ios-sw.on i { transform: translateX(16px); }
-  .mmc-sec.off .mmc-sl { opacity: 0.35; pointer-events: none; }
-  .mmc-sl { display: flex; align-items: center; gap: 10px; height: 30px; }
-  .mmc-sl input[type=range] { flex: 1; }
-  .mmc-val { flex-shrink: 0; min-width: 44px; text-align: right; font: 600 13px var(--font-head); color: var(--text2); font-variant-numeric: tabular-nums; }
-  .mmc-st .mmc-more { margin-top: 8px !important; }
-  /* Палітра в картці — дрібна, як у My Maps; зайве гортається всередині, картка не росте */
-  .mmc .color-row { gap: 4px; max-height: 118px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  .mmc .color-swatch { width: 25px !important; height: 25px !important; min-width: 0 !important; border-radius: 7px !important; flex: 0 0 auto; }
-  .mmc .color-swatch.custom-add, .mmc .color-swatch[title*="свой"] { font-size: 14px; }
-  .mmc-lbl { margin: 10px 0 2px !important; }
-  .mmc-more { margin-top: 10px !important; height: 36px !important; }
-  .mmc-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--text2); }
-  .mmc input[type=range] { width: 100%; padding: 0; background: var(--surface2); border: 0; height: 4px; }
-  .mmc-more { display: block; width: 100%; margin-top: 12px; height: 38px; border-radius: 12px; border: 0; background: rgba(255,255,255,0.08);
-    color: var(--text); font: 500 14px var(--font-head); cursor: pointer; }
-  .mmc-icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-height: 190px; overflow: auto; }
-  .mmc-icons div { height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); cursor: pointer; }
-  .mmc-icons div.on { outline: 2px solid #fff; }
-  html.mm .mmc-icons div.on { outline-color: #1a73e8; }
-  /* ══ СВІТЛА ТЕМА, як у My Maps: білі панелі, легкі тіні, синій акцент, без скла ══ */
-  html.mm {
-    --text: #202124; --text2: #5f6368; --text3: #80868b;
-    --border: rgba(0,0,0,0.10); --border2: rgba(0,0,0,0.14);
-    --surface: #f1f3f4; --surface2: #e8eaed;
-    --accent: #1a73e8; --bg: #ffffff; --bg2: #ffffff; --bg3: #f8f9fa;
-    --glass: #ffffff; --glass-strong: #ffffff; --glass-edge: rgba(0,0,0,0.08);
-    --glass-blur: none; --glass-shine: 0 0 0 0 transparent;
-    --glass-drop: 0 1px 3px rgba(60,64,67,0.25), 0 4px 14px rgba(60,64,67,0.14);
-  }
-  html.mm body { background: #f1f3f4; }
-  html.mm .header, html.mm .toolbar-float, html.mm .hist-pill, html.mm .copy-pill, html.mm .nav-pill, html.mm .map-snap-badge,
-  html.mm .dock-open, html.mm .mob-sheet, html.mm .file-menu, html.mm .snap-cal, html.mm .modal, html.mm .draft-bar,
-  html.mm .newterr-panel, html.mm .boundary-search-panel, html.mm .toast, html.mm .nt-chart-modal, html.mm #ntSummaryWidget,
-  html.mm .map-coords, html.mm #fileMenu, html.mm #mhMenu, html.mm .mm-glass, html.mm .ruler-total-bar, html.mm .dr-list-pop {
-    background: #ffffff !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
-    border: 1px solid rgba(0,0,0,0.06) !important; box-shadow: var(--glass-drop) !important; color: var(--text);
-  }
-  html.mm .modal-overlay { background: rgba(32,33,36,0.32) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  html.mm .toast.err { color: #c5221f; }
-  /* дрібні підкладки, що були «білим по темному» */
-  html.mm .eh-btn, html.mm .pt-seg, html.mm .pt-chips button, html.mm .area-row, html.mm .ssb-field, html.mm .ssb-chip, html.mm .ssb-pill,
-  html.mm .cp-quick, html.mm .mmc-acts button, html.mm .mmd-actions, html.mm .mmd-moment, html.mm .mmc input, html.mm .mmc textarea,
-  html.mm .mmc-btns button, html.mm .mmc-more, html.mm .mmc-icons div, html.mm .snap-sel-toggle, html.mm .num-box,
-  html.mm .form-group input[type=number], html.mm .form-input, html.mm .date-input, html.mm .dr-icon, html.mm .dr-seg,
-  html.mm .dr-target, html.mm .snap-nav-btn, html.mm .tool-btn, html.mm .btn {
-    background-color: #f1f3f4 !important; border-color: rgba(0,0,0,0.08) !important; color: var(--text);
-  }
-  html.mm .mmd-item:active, html.mm .mmd-item.on, html.mm #mmShapeMenu button:active { background: #e8f0fe; }
-  /* увімкнене / головне — синє */
-  html.mm .mm-grp button.on, html.mm .pt-seg button.on { background: #e8f0fe !important; color: #1a73e8 !important; box-shadow: none !important; }
-  html.mm .tool-btn.active, html.mm .btn.primary, html.mm .ac-btns .ac-pri, html.mm .mmc-btns button.pri, html.mm .ssb-go,
-  html.mm .snap-sel-toggle.on, html.mm .mm-search button {
-    background: #1a73e8 !important; border-color: #1a73e8 !important; color: #fff !important; box-shadow: none !important;
-  }
-  html.mm .ac-btns .ac-ok, html.mm .ssb-del:not(:disabled) { background: #d93025 !important; border-color: #d93025 !important; color: #fff !important; }
-  html.mm .ios-sw { background: #dadce0; }
-  html.mm .ios-sw.on { background: #1a73e8; }
-  html.mm .ios-sw.on i { background: #fff; }
-  html.mm .snap-badge-date .snap-seq { background: #1a73e8; color: #fff; }
-  html.mm .snap-seq { background: #e8f0fe; color: #1a73e8; }
-  html.mm .color-swatch.selected { outline: 2px solid #202124; }
-  html.mm .pt-chips button.on, html.mm .ssb-pill.on, html.mm .cp-quick.picked { background: #e8f0fe !important; border-color: #1a73e8 !important; color: #1a73e8 !important; }
-  html.mm .mob-sheet-handle { background: #dadce0; }
-  html.mm input[type=range] { background: #dadce0; }
-  html.mm input[type=range]::-webkit-slider-thumb { background: #1a73e8; border-color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
-  html.mm .leaflet-popup.mm-pop .leaflet-popup-content-wrapper, html.mm .leaflet-popup.mm-pop .leaflet-popup-tip {
-    background: #fff !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
-    border: 0 !important; box-shadow: 0 2px 10px rgba(60,64,67,0.3) !important; }
-  html.mm .mmc-acts button.danger { color: #d93025; }
-  html.mm #mmScrim { background: rgba(32,33,36,0.4); }
-  html.mm #mmDrawer { border-radius: 0 22px 22px 0; }
-  html.mm .mm-search { border-radius: 24px; }
-
-  /* Список карт — як у My Maps: світло-сіре тло, білі картки в одну колонку, кругла «+» */
-  html.mm .maps-home { background: #f1f3f4 !important; }
-  html.mm .mh-top { background: #fff !important; border-bottom: 1px solid rgba(0,0,0,0.08) !important;
-    box-shadow: 0 1px 3px rgba(60,64,67,0.15); -webkit-backdrop-filter: none; backdrop-filter: none;
-    padding-top: calc(12px + env(safe-area-inset-top, 0px)) !important; }
-  html.mm .mh-title { display: block !important; border: 0; padding: 0 4px; font: 500 20px var(--font-head); color: #202124; flex: 1 1 auto; }
-  html.mm .mh-spacer { display: none; }
-  html.mm .mh-search, html.mm .mh-sort { background: #f1f3f4 !important; border: 0 !important; color: #202124 !important; }
-  html.mm .mh-grid { grid-template-columns: 1fr !important; max-width: 420px; margin: 0 auto; gap: 16px !important; }
-  html.mm .mh-card { background: #fff !important; border: 0 !important; border-radius: 16px !important; overflow: hidden;
-    box-shadow: 0 1px 3px rgba(60,64,67,0.25), 0 4px 12px rgba(60,64,67,0.10) !important; }
-  html.mm .mh-thumb { background: #e8eaed !important; border-bottom: 0 !important; }
-  html.mm .mh-thumb-empty { color: #80868b; }
-  html.mm .mh-name { font-size: 16px !important; font-weight: 500 !important; color: #202124 !important; }
-  html.mm .mh-meta { font-size: 13px !important; color: #5f6368 !important; }
-  html.mm .mh-info { padding: 12px 10px 14px 16px !important; }
-  html.mm .mh-new { display: none !important; }
-  html.mm .mh-card.picked { outline-color: #1a73e8 !important; }
-  html.mm .mh-card.picked .mh-check { background: #1a73e8; border-color: #1a73e8; }
-  html.mm .mh-card.picked .mh-check::after { border-color: #fff; }
-  html.mm .mh-selbar { background: #fff !important; border: 0 !important; box-shadow: 0 2px 12px rgba(60,64,67,0.3) !important; }
-  .mm-fab { display: none; }
-  html.mm .mm-fab { display: flex; position: fixed; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 5002;
-    width: 58px; height: 58px; border-radius: 50%; border: 0; background: #e53935; color: #fff; cursor: pointer;
-    align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(0,0,0,0.3); }
-  html.mm .mm-fab .ico { width: 26px; height: 26px; stroke-width: 2.4; }
-  html.mm .maps-home.sel .mm-fab { display: none; }
-
-  /* 1. Віджети (нові території, пошук, лінійка) — під верхньою панеллю, а не за нею */
-  html.mm .app #ntSummaryWidget, html.mm .map-wrap .ruler-total-bar { top: calc(166px + env(safe-area-inset-top, 0px)) !important; }
-  html.mm .boundary-search-panel { top: calc(166px + env(safe-area-inset-top, 0px)) !important; }
-
-  /* 2. Меню ⋮ — лише налаштування: дизайн карти, блокування, обрізка; без підписів */
-  html.mm #fileMenu > .file-menu-sep,
-  html.mm #fileMenu > .file-menu-item:not(.mob-only):not(#fmTrimItem) { display: none !important; }
-  html.mm #fileMenu small { display: none !important; }
-  html.mm #fileMenu .file-menu-item { padding-top: 12px; padding-bottom: 12px; }
-
-  /* 3. Хрестик у картці */
-  .mmc-head { display: flex; align-items: flex-start; gap: 8px; }
-  .mmc-head .mmc-title { flex: 1; min-width: 0; padding-top: 4px; }
-  .mmc-x { width: 32px; height: 32px; margin: -2px -4px 0 0; border-radius: 50%; border: 0; background: transparent; color: var(--text2);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex-shrink: 0; }
-  .mmc-x .ico { width: 18px; height: 18px; }
-  html.mm .mmc-x:active { background: #f1f3f4; }
-
-  /* 4. Вікна — по центру, з анімацією появи; у стилі Google */
-  @keyframes mmFade { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes mmPop { from { opacity: 0; transform: scale(0.94) translateY(8px); } to { opacity: 1; transform: none; } }
-  html.mm .modal-overlay { align-items: center !important; justify-content: center !important; animation: mmFade 0.18s ease; }
-  html.mm .modal-overlay .modal { position: relative !important; left: auto !important; right: auto !important; bottom: auto !important;
-    width: min(380px, calc(100vw - 32px)) !important; max-width: none !important; border-radius: 26px !important; padding: 22px 22px 18px !important;
-    animation: mmPop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  html.mm .modal-title { color: #202124 !important; font: 500 20px var(--font-head) !important; margin-bottom: 18px !important; }
-  html.mm .modal .form-label { color: #5f6368; letter-spacing: 0.02em; }
-  html.mm .modal-footer { justify-content: flex-end !important; gap: 8px; margin-top: 18px; }
-  html.mm .modal-footer .btn:not(.primary) { background: transparent !important; border-color: transparent !important; color: #1a73e8 !important; font-weight: 600; }
-  html.mm .modal-footer .btn { border-radius: 20px !important; padding: 10px 18px !important; }
-  /* без кнопки копіювання: новий момент — потягнути дату вправо */
-  html.mm .copy-pill { display: none !important; }
-  .mm-editbtn { display: none !important; }
-  html.mm-editbtn-on .mm-editbtn { display: flex !important; }
-  html.mm #nextSnap.mm-plus { background: #1a73e8 !important; color: #fff !important; opacity: 1 !important; }
-  html.mm #nextSnap.mm-plus .ico { stroke-width: 2.4; }
-  /* «1/2» — по центру над датою, а не збоку */
-  html.mm .snap-badge-date .snap-seq { left: 50% !important; right: auto !important; top: -11px !important; transform: translateX(-50%); }
-  /* вікно «Следующий момент» */
-  .mm-next-box .modal-title { margin-bottom: 12px !important; }
-  .mm-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px;
-    background: #fef7e0; color: #7a5a00; font-size: 13px; line-height: 1.4; }
-  .mm-warn .ico { width: 18px; height: 18px; flex-shrink: 0; color: #e37400; }
-  .mm-pager { overflow: hidden; margin: 0 -4px; }
-  .mm-pages { display: flex; align-items: center; width: 200%; transition: transform 0.3s cubic-bezier(0.2,0.8,0.2,1); }
-  .mm-page { width: 50%; padding: 0 4px; box-sizing: border-box; }
-  .mm-big { min-height: 160px; border-radius: 18px; background: #e8f0fe; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 6px; }
-  .mm-big span { font-size: 13px; color: #1a73e8; font-weight: 600; }
-  .mm-big b { font: 700 26px var(--font-head); color: #202124; }
-  .mm-cal-title { flex: 1; text-align: center; font: 600 15px var(--font-head); color: #202124; }
-  .mm-next .cal-head { display: flex; align-items: center; margin-bottom: 4px; }
-  .mm-next .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
-  .mm-next .cal-day { height: 36px !important; width: 36px !important; font-size: 14px !important; position: relative; border: 0; cursor: pointer; }
-  .mm-dots { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
-  .mm-dots i { width: 8px; height: 8px; border-radius: 50%; background: #c5d9f8; cursor: pointer; transition: background 0.2s, transform 0.2s; }
-  .mm-dots i.on { background: #1a73e8; transform: scale(1.15); }
-
-  /* 5. Календар — як у Google: білий, круглі дні, синій вибраний день */
-  html.mm .snap-cal { width: 340px !important; padding: 16px 14px 12px !important; border-radius: 26px !important;
-    animation: mmPop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important; }
-  html.mm .cal-head { gap: 6px; margin-bottom: 10px; }
-  html.mm .cal-sel { background: transparent !important; border: 0 !important; font: 600 16px var(--font-head) !important; color: #202124 !important;
-    padding: 6px 4px !important; height: auto !important; box-shadow: none !important; }
-  html.mm .cal-sel.year { flex: 0 0 auto; }
-  html.mm .cal-nav { width: 38px !important; height: 38px !important; border-radius: 50% !important; border: 0 !important;
-    background: transparent !important; color: #5f6368 !important; display: flex; align-items: center; justify-content: center; padding: 0; }
-  html.mm .cal-nav:active { background: #f1f3f4 !important; }
-  html.mm .cal-nav .ico { width: 20px; height: 20px; }
-  html.mm .cal-wd { font: 500 12px var(--font-head); color: #80868b; padding: 4px 0 6px; }
-  html.mm .cal-grid { gap: 2px 0; }
-  html.mm .cal-day { height: 42px !important; width: 42px; margin: 0 auto; border-radius: 50% !important; background: transparent !important;
-    color: #3c4043 !important; font: 400 15px var(--font-head) !important; }
-  html.mm .cal-day.has { color: #202124 !important; font-weight: 600 !important; }
-  html.mm .cal-day.has::after { background: #1a73e8 !important; bottom: 5px; }
-  html.mm .cal-day.before { opacity: 0.4; }
-  html.mm .cal-day.span { background: #e8f0fe !important; border-radius: 0 !important; width: 100%; }
-  html.mm .cal-day.today { box-shadow: inset 0 0 0 1.5px #1a73e8 !important; color: #1a73e8 !important; }
-  html.mm .cal-day.cur { background: #1a73e8 !important; color: #fff !important; font-weight: 600 !important; }
-  html.mm .cal-day.cur::after { background: #fff !important; }
-  html.mm .cal-foot { justify-content: space-between; margin-top: 10px; }
-  html.mm .cal-foot .btn { flex: 0 0 auto !important; background: transparent !important; border: 0 !important; color: #1a73e8 !important;
-    font: 600 14px var(--font-head) !important; padding: 8px 12px !important; border-radius: 18px !important; }
-  html.mm .cal-hint { font-size: 11px; color: #80868b; }
-</style>
-<script id="mmSkinJs">
-(function () {
-  if (!isMobile()) return;   // прототип — лише для телефона (на ПК звичайний вигляд)
-  document.documentElement.classList.add('mm');
-  const I = {
-    search: '<svg class="ico" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg>',
-    more: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="18.5" r="1.4" fill="currentColor"/></svg>',
-    undo: '<svg class="ico" viewBox="0 0 24 24"><path d="m9 14-5-5 5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
-    redo: '<svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
-    hand: '<svg class="ico" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-7a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11.5v-5a1.5 1.5 0 0 1 3 0v6"/><path d="M17 10a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-1.2a6 6 0 0 1-4.6-2.2l-3.3-4a1.5 1.5 0 0 1 2.2-2L8 15"/></svg>',
-    pin: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.2 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>',
-    shape: '<svg class="ico" viewBox="0 0 24 24"><circle cx="5" cy="8" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="8" cy="19" r="2"/><path d="M6.97 7.67 15.03 6.33M17.36 7.97l1.28 7.06M17.03 17.36 9.97 18.64M7.47 17.07 5.53 9.93"/></svg>',
-    line: '<svg class="ico" viewBox="0 0 24 24"><path d="M5.5 18c3 0 4-4.5 6.5-6.2S17 10.5 18.5 6"/><circle cx="5" cy="18.5" r="1.8"/><circle cx="19" cy="5.5" r="1.8"/></svg>',
-    text: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/></svg>',
-    merge: '<svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
-    spark: '<svg class="ico" viewBox="0 0 24 24"><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
-    ruler: '<svg class="ico" viewBox="0 0 24 24"><path d="M3.8 16.2 16.2 3.8l4 4L7.8 20.2z"/><path d="M8 12l1.6 1.6M10.6 9.4l1.6 1.6M13.2 6.8l1.6 1.6"/></svg>',
-    list: '<svg class="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/></svg>',
-    folder: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7.5A2 2 0 0 1 5 5.5h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-    down: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
-    eye: '<svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
-    left: '<svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg>',
-    right: '<svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg>',
-    bucket: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 11.5 11.5 5l7 7-6.5 6.5a2 2 0 0 1-2.8 0L5 14.3a2 2 0 0 1 0-2.8z"/><path d="M5 11.5h13.5"/><path d="M20 15.5s1.5 1.9 1.5 3a1.5 1.5 0 0 1-3 0c0-1.1 1.5-3 1.5-3z"/></svg>',
-    pencil: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 20l4.2-1L19.5 7.7a2.1 2.1 0 0 0-3-3L5.2 15.8z"/><path d="M14.5 6.7l3 3"/></svg>',
-    trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.9 11.6A2 2 0 0 0 9.4 20.5h5.2a2 2 0 0 0 2-1.9L17.5 7"/></svg>',
-    sliders: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
-    area: '<svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12 12 4M4 20 20 4M12 20l8-8"/></svg>',
-    perim: '<svg class="ico" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="1.5"/></svg>',
-    len: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 18 20 6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>',
-  };
-
-  // Список карт: кнопка «+» внизу праворуч — нова карта (картку «Новая карта» сховано)
-  const fab = document.createElement('button');
-  fab.className = 'mm-fab';
-  fab.setAttribute('aria-label', 'Новая карта');
-  fab.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
-  fab.addEventListener('click', () => homeCreateMap());
-  document.getElementById('mapsHome')?.appendChild(fab);
-
-  // ── Карта за замовчуванням — біла Google. Ключ у код НЕ вшиваємо (GitHub і боти
-  //    сканують репозиторії): він лише в браузері, і без нього прототип його попросить ──
-  // У прототипі вибір підкладки — свій (не чіпає вибір в основному MapChrono)
-  const _sbOrig = setBasemap;
-  setBasemap = function (key, save) {
-    _sbOrig(key, false);
-    if (save !== false) { try { localStorage.setItem('mapchrono_mm_basemap', _currentBasemap); } catch (e) {} }
-  };
-  try { setBasemap(localStorage.getItem('mapchrono_mm_basemap') || 'gMap', false); } catch (e) {}
-  // Ключа Google ще немає — просимо його (до того — звичайна підкладка)
-  if (!googleKey()) setTimeout(() => askGoogleKey(), 700);
-
-  // ── «Следующий момент»: на останньому моменті кнопка «›» стає «+» ──
-  (function () {
-    const nx = document.getElementById('nextSnap');
-    if (!nx) return;
-    const ARROW = nx.innerHTML;
-    const PLUS = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
-    const isLast = () => { const n = state.snapshots.length; return n > 0 && state.snapshots[n - 1].id === state.currentSnapId; };
-    function syncNext() {
-      const last = isLast(), was = nx.classList.contains('mm-plus');
-      if (last) { nx.disabled = false; nx.title = 'Новый следующий момент'; }
-      else nx.title = 'Следующий момент (→)';
-      if (last === was) return;
-      nx.classList.toggle('mm-plus', last);
-      nx.innerHTML = last ? PLUS : ARROW;
-    }
-    const _usb = updateSnapBadge;
-    updateSnapBadge = function () { _usb.apply(this, arguments); syncNext(); };
-    // на «+» — вікно нового моменту замість переходу
-    nx.addEventListener('click', e => {
-      if (!nx.classList.contains('mm-plus')) return;
-      e.stopImmediatePropagation(); e.preventDefault();
-      const s = getCurrentSnap();
-      if (s) openNextMoment(s.id);
-    }, true);
-    syncNext();
-  })();
-
-  // ── Вікно «Следующий момент»: по центру; гортається «Следующий день» ↔ «Своя дата»
-  //    (календар); блакитні крапки знизу; попередження, якщо момент не останній ──
-  const nm = document.createElement('div');
-  nm.className = 'modal-overlay mm-next';
-  nm.style.display = 'none';
-  document.body.appendChild(nm);
-  let nmSrc = null, nmPage = 0, nmCal = null, nmPick = null;
-  const iso = d => d.toISOString().slice(0, 10);
-  const nextDay = s => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(Date.UTC(y, m - 1, d + 1))); };
-  function nmCalHtml() {
-    const { y, m } = nmCal;
-    const pad = n => String(n).padStart(2, '0');
-    const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
-    const has = new Set(state.snapshots.map(s => s.date));
-    let cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<div class="cal-wd">${d}</div>`).join('');
-    for (let i = 0; i < lead; i++) cells += '<div></div>';
-    for (let d = 1; d <= days; d++) {
-      const s = `${y}-${pad(m + 1)}-${pad(d)}`;
-      cells += `<button class="cal-day${has.has(s) ? ' has' : ''}${s === nmPick ? ' cur' : ''}" data-day="${s}">${d}</button>`;
-    }
-    return `<div class="cal-head"><button class="cal-nav" data-cal="-1"><svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg></button>
-      <div class="mm-cal-title">${CAL_MONTHS[m]} ${y}</div>
-      <button class="cal-nav" data-cal="1"><svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg></button></div>
-      <div class="cal-grid">${cells}</div>`;
-  }
-  function nmRender() {
-    const src = state.snapshots.find(s => s.id === nmSrc);
-    if (!src) return;
-    const nd = nextDay(src.date);
-    const n = state.snapshots.length, last = state.snapshots[n - 1];
-    const notLast = last && last.id !== src.id;
-    nm.innerHTML = `<div class="modal mm-next-box">
-      <div class="modal-title">Следующий момент</div>
-      ${notLast ? `<div class="mm-warn"><svg class="ico" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/></svg>
-        <span>Это не последний момент (${formatDate(src.date)}). Новый момент будет копией именно его.</span></div>` : ''}
-      <div class="mm-pager"><div class="mm-pages" style="transform:translateX(${-nmPage * 50}%)">
-        <div class="mm-page" data-p="0"><div class="mm-big"><span>Следующий день</span><b>${formatDate(nd)}</b></div></div>
-        <div class="mm-page" data-p="1">${nmCalHtml()}</div>
-      </div></div>
-      <div class="mm-dots"><i class="${nmPage ? '' : 'on'}" data-go="0"></i><i class="${nmPage ? 'on' : ''}" data-go="1"></i></div>
-      <div class="modal-footer"><button class="btn" data-n="cancel">Отмена</button><button class="btn primary" data-n="ok">Создать</button></div></div>`;
-    nm._nd = nd;
-  }
-  function openNextMoment(id) {
-    const src = state.snapshots.find(s => s.id === id);
-    if (!src) return;
-    nmSrc = id; nmPage = 0;
-    nmPick = nextDay(src.date);
-    const [y, m] = nmPick.split('-').map(Number);
-    nmCal = { y, m: m - 1 };
-    nmRender();
-    nm.style.display = 'flex';
-  }
-  function closeNext() { nm.style.display = 'none'; nmSrc = null; }
-  function setPage(p) {
-    nmPage = Math.max(0, Math.min(1, p));
-    const pages = nm.querySelector('.mm-pages');
-    if (pages) pages.style.transform = `translateX(${-nmPage * 50}%)`;
-    nm.querySelectorAll('.mm-dots i').forEach((d, i) => d.classList.toggle('on', i === nmPage));
-  }
-  nm.addEventListener('click', e => {
-    if (e.target === nm) { closeNext(); return; }
-    const dot = e.target.closest('[data-go]'); if (dot) { setPage(+dot.dataset.go); return; }
-    const cn = e.target.closest('[data-cal]');
-    if (cn) { let m = nmCal.m + +cn.dataset.cal, y = nmCal.y; if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; } nmCal = { y, m }; nm.querySelector('[data-p="1"]').innerHTML = nmCalHtml(); return; }
-    const day = e.target.closest('[data-day]');
-    if (day) { nmPick = day.dataset.day; nm.querySelector('[data-p="1"]').innerHTML = nmCalHtml(); return; }
-    const b = e.target.closest('[data-n]');
-    if (!b) return;
-    if (b.dataset.n === 'cancel') { closeNext(); return; }
-    const date = nmPage === 0 ? nm._nd : nmPick;
-    if (!date) return;
-    copySnapSourceId = nmSrc;
-    document.getElementById('copySnapDate').value = date;
-    closeNext();
-    confirmCopySnap();
-  });
-  // гортання сторінок пальцем
-  (function () {
-    let sx = null, sy = null;
-    nm.addEventListener('touchstart', e => { if (e.target.closest('.mm-pager')) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
-    nm.addEventListener('touchend', e => {
-      if (sx == null) return;
-      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      sx = null;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) setPage(nmPage + (dx < 0 ? 1 : -1));
-    });
-  })();
-  // усі шляхи «копіювати момент» (меню момента, список моментів) — у нове вікно
-  openCopySnapModal = function (id) { openNextMoment(id); };
-  // Календар: стрілки ◀ ▶ → акуратні шеврони
-  const _calOrig = renderSnapCalendar;
-  renderSnapCalendar = function () {
-    _calOrig.apply(this, arguments);
-    document.querySelectorAll('#snapCal .cal-nav').forEach((b, i) => {
-      b.innerHTML = i ? '<svg class="ico" viewBox="0 0 24 24"><path d="m9.5 18 6-6-6-6"/></svg>' : '<svg class="ico" viewBox="0 0 24 24"><path d="m14.5 18-6-6 6-6"/></svg>';
-    });
-  };
-
-  // ── Розмітка ──
-  const top = document.createElement('div');
-  top.id = 'mmTop';
-  top.innerHTML = `
-    <div class="mm-searchrow">
-      <form class="mm-search mm-glass" id="mmSearchForm"><input id="mmSearch" type="search" placeholder="Поиск населённых пунктов" autocomplete="off"><button type="submit" aria-label="Найти">${I.search}</button></form>
-      <button class="mm-avatar mm-glass" id="mmMore" aria-label="Меню">${I.more}</button>
-    </div>
-    <div class="mm-tools">
-      <div class="mm-grp mm-glass"><button data-a="undo" title="Отменить">${I.undo}</button><button data-a="redo" title="Повторить">${I.redo}</button></div>
-      <div class="mm-grp mm-glass"><button data-a="select" title="Выбор">${I.hand}</button><button data-a="marker" title="Маркер">${I.pin}</button><button data-a="shape" title="Линия или фигура">${I.shape}</button></div>
-      <div class="mm-grp mm-glass"><button data-a="newterr" title="Новые территории">${I.spark}</button></div>
-      <div class="mm-grp mm-glass"><button data-a="ruler" title="Линейка">${I.ruler}</button><button data-a="edit" class="mm-editbtn" title="Правка выбранного">${I.pencil}</button></div>
-    </div>
-    <button class="mm-legend mm-glass" id="mmLegend">${I.list}<span>ОБОЗНАЧЕНИЯ</span></button>`;
-  document.body.appendChild(top);
-
-  const shapeMenu = document.createElement('div');
-  shapeMenu.id = 'mmShapeMenu';
-  shapeMenu.className = 'mm-glass';
-  shapeMenu.innerHTML = `
-    <button data-s="poly">${I.shape}Полигон</button>
-    <button data-s="line">${I.line}Линия</button>
-    <button data-s="label">${I.text}Текст</button>
-    <button data-s="merge">${I.merge}Объединить полигоны</button>`;
-  document.body.appendChild(shapeMenu);
-
-  const scrim = document.createElement('div');
-  scrim.id = 'mmScrim';
-  const drawer = document.createElement('div');
-  drawer.id = 'mmDrawer';
-  drawer.className = 'mm-glass';
-  document.body.append(scrim, drawer);
-
-  // ── Інструменти ──
-  const act = {
-    undo: () => undoAction(), redo: () => redoAction(),
-    select: () => toolClick('select'), marker: () => toolClick('marker'),
-    newterr: () => toggleNewTerrBtn(), ruler: () => toolClick('ruler'),
-    shape: btn => toggleShapeMenu(btn),
-    // «Правка кнопкой»: олівець одразу відкриває повні налаштування вибраного об'єкта
-    edit: () => { if (selectedElement) openAdvanced(selectedElement); else toast('Сначала выберите объект на карте', 'warn'); },
-  };
-  top.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => act[b.dataset.a](b)));
-  function toggleShapeMenu(btn) {
-    if (shapeMenu.style.display === 'block') { shapeMenu.style.display = 'none'; return; }
-    const r = btn.getBoundingClientRect();
-    shapeMenu.style.display = 'block';
-    shapeMenu.style.left = Math.min(r.left, window.innerWidth - shapeMenu.offsetWidth - 10) + 'px';
-    shapeMenu.style.top = (r.bottom + 8) + 'px';
-  }
-  shapeMenu.addEventListener('click', e => {
-    const b = e.target.closest('[data-s]');
-    if (!b) return;
-    shapeMenu.style.display = 'none';
-    ({ poly: () => { if (activeTool !== 'area') toggleAreaTool(); }, line: () => toolClick('line'),
-       label: () => toolClick('label'), merge: () => toggleMergeMode() })[b.dataset.s]();
-  });
-  document.addEventListener('pointerdown', e => {
-    if (shapeMenu.style.display === 'block' && !shapeMenu.contains(e.target) && !e.target.closest('[data-a="shape"]')) shapeMenu.style.display = 'none';
-  }, true);
-  document.getElementById('mmMore').addEventListener('click', e => toggleFileMenu(e.currentTarget));
-  document.getElementById('mmSearchForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const q = document.getElementById('mmSearch').value.trim();
-    const panel = document.getElementById('boundarySearchPanel');
-    if (!panel.classList.contains('open')) toggleBoundarySearch();
-    const bi = document.getElementById('bsInput');
-    bi.value = q;
-    onBsInput();
-    document.getElementById('mmSearch').blur();
-  });
-
-  // Стан кнопок — дзеркало прихованого стандартного тулбара (той міняє класи сам)
-  function sync() {
-    const on = id => document.getElementById(id)?.classList.contains('active');
-    const set = (a, v) => top.querySelector(`[data-a="${a}"]`)?.classList.toggle('on', !!v);
-    set('select', activeTool === 'select' && !mergeMode);
-    set('marker', activeTool === 'marker');
-    set('shape', ['area', 'polygon', 'line', 'label'].includes(activeTool) || mergeMode);
-    set('ruler', activeTool === 'ruler');
-    set('newterr', on('tool-newterr'));
-    top.querySelector('[data-a="undo"]').disabled = !!document.getElementById('btn-undo')?.disabled;
-    top.querySelector('[data-a="redo"]').disabled = !!document.getElementById('btn-redo')?.disabled;
-  }
-  const mo = new MutationObserver(() => requestAnimationFrame(sync));
-  ['toolbar', 'btn-undo', 'btn-redo'].forEach(id => { const n = document.getElementById(id); if (n) mo.observe(n, { subtree: true, attributes: true, attributeFilter: ['class', 'disabled'] }); });
-  sync();
-
-  // ── Бічна панель ──
-  const typeSvg = el => {
-    const c = el.strokeColor || el.color || '#fff', f = el.fillColor || el.color || '#fff';
-    if (el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle')
-      return `<svg viewBox="0 0 24 24" width="24" height="24"><path d="M5 8 17 6l2 11-11 2z" fill="${f}" fill-opacity="0.45" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/><g fill="#fff" stroke="${c}" stroke-width="1.2"><circle cx="5" cy="8" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="8" cy="19" r="2"/></g></svg>`;
-    if (el.type === 'line') return `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"><path d="M4 18c3 0 4-5 7-7s6-1 9-6"/></svg>`;
-    if (el.type === 'marker') return el.photo ? `<img src="${el.photo}" style="width:22px;height:22px;object-fit:contain;">` : _iconGlyph(el.emoji || '📍', 20);
-    return `<span style="font:700 15px Georgia,serif;color:${c};">T</span>`;
-  };
-  function renderDrawer() {
-    const snap = getCurrentSnap();
-    const meta = getMapsIndex().find(m => m.id === activeMapId);
-    const idx = snap ? state.snapshots.indexOf(snap) : -1;
-    const els = snap ? snap.elements : [];
-    drawer.innerHTML = `
-      <div class="mmd-head"><div class="mmd-title" id="mmTitle">${escHtml((meta && meta.name) || state.mapName || 'Без названия')}</div>
-        <button class="mmd-icon" id="mmDMore" aria-label="Меню карты">${I.more}</button></div>
-      <div class="mmd-sub">${state.snapshots.length} ${pluralUk(state.snapshots.length, 'момент', 'момента', 'моментов')}</div>
-      <div class="mmd-actions">
-        <button data-d="maps">${I.folder}Мои карты</button>
-        <button data-d="export">${I.down}Экспорт</button>
-        <button data-d="preview">${I.eye}Просмотр</button>
-      </div>
-      ${snap ? `<div class="mmd-moment">
-        <button class="mmd-icon" data-d="prev" ${idx > 0 ? '' : 'disabled'}>${I.left}</button>
-        <div class="mmd-date" data-d="cal"><b>${formatDate(snap.date)}${snapSeqText(snap)}</b><span>Момент ${idx + 1} из ${state.snapshots.length}</span></div>
-        <button class="mmd-icon" data-d="next" ${idx < state.snapshots.length - 1 ? '' : 'disabled'}>${I.right}</button>
-        <button class="mmd-icon" data-d="snapmenu">${I.more}</button></div>` : ''}
-      <div class="mmd-layer"><b>${snap ? 'Объекты момента' : 'Моментов пока нет'}</b><span>${snap ? els.length : ''}</span></div>
-      <div class="mmd-list">${!snap
-        ? `<div class="mmd-empty">Добавьте первый момент: кнопка «Все моменты» в меню момента</div><div style="padding:0 12px;"><button class="mmc-more" data-d="timeline">Все моменты</button></div>`
-        : els.length ? els.map(el => `<div class="mmd-item${el.id === selectedElement ? ' on' : ''}" data-id="${el.id}"><span class="tp">${typeSvg(el)}</span><span class="nm">${escHtml(el.name || 'Без названия')}</span></div>`).join('')
-        : '<div class="mmd-empty">В этом моменте пока ничего нет</div>'}</div>`;
-  }
-  function openDrawer() { renderDrawer(); document.documentElement.classList.add('mm-open'); }
-  function closeDrawer() { document.documentElement.classList.remove('mm-open'); }
-  document.getElementById('mmLegend').addEventListener('click', openDrawer);
-  scrim.addEventListener('click', closeDrawer);
-  drawer.addEventListener('click', e => {
-    const item = e.target.closest('.mmd-item');
-    if (item) { closeDrawer(); focusEl(item.dataset.id); return; }
-    if (e.target.closest('#mmTitle')) { closeDrawer(); openRenameMapDialog(); return; }
-    if (e.target.closest('#mmDMore')) { toggleFileMenu(e.target.closest('#mmDMore')); return; }
-    const d = e.target.closest('[data-d]');
-    if (!d || d.disabled) return;
-    const k = d.dataset.d;
-    if (k === 'maps') { closeDrawer(); openMapsHome(); }
-    else if (k === 'export') { exportData(); }
-    else if (k === 'preview') { closeDrawer(); toggleUI(); }
-    else if (k === 'prev') { navigateSnap(-1); }
-    else if (k === 'next') { navigateSnap(1); }
-    else if (k === 'cal') { closeDrawer(); toggleSnapCalendar(); }
-    else if (k === 'timeline') { closeDrawer(); openMobSheet('mobSheetTimeline'); renderMobTimeline(); }
-    else if (k === 'snapmenu') {
-      const snap = getCurrentSnap();
-      appDialog(snap ? `Момент ${formatDate(snap.date)}${snapSeqText(snap)}` : 'Момент', [
-        { key: 'copy', label: 'Следующий момент', cls: 'ac-pri' },
-        { key: 'all', label: 'Все моменты' },
-        { key: 'del', label: 'Удалить момент', cls: 'ac-ok' },
-        { key: '0', label: 'Отмена' },
-      ]).then(r => {
-        if (r === 'copy' && snap) { closeDrawer(); openCopySnapModal(snap.id); }
-        else if (r === 'all') { closeDrawer(); openMobSheet('mobSheetTimeline'); renderMobTimeline(); _mobTimelineScrollToCurrent(); }
-        else if (r === 'del' && snap) deleteSnapshot(snap.id);
-      });
-    }
-  });
-  // «Предпросмотр» — повернутись: тап по карті з прихованим інтерфейсом не знімає приховування,
-  // тож у режимі перегляду лишаємо невелику кнопку «Обозначения» видимою
-  const css = document.createElement('style');
-  css.textContent = `html.mm body.ui-hidden #mmTop .mm-legend { display: flex !important; } html.mm body.ui-hidden #mmTop .mm-searchrow, html.mm body.ui-hidden #mmTop .mm-tools { display: none; }`;
-  document.head.appendChild(css);
-  document.getElementById('mmLegend').addEventListener('click', () => { if (document.body.classList.contains('ui-hidden')) toggleUI(); }, true);
-
-  // ── Картка об'єкта ──
-  let lastLL = null, card = null, cardMode = 'view';
-  map.getContainer().addEventListener('pointerdown', e => { try { lastLL = map.mouseEventToLatLng(e); } catch (_) {} }, true);
-  function anchorFor(el) {
-    const l = mapLayers[el.id];
-    if (el.latlng) return L.latLng(el.latlng);
-    if (lastLL && l && l.getBounds && l.getBounds().pad(0.05).contains(lastLL)) return lastLL;
-    return l && l.getBounds ? l.getBounds().getCenter() : map.getCenter();
-  }
-  function stats(el) {
-    const out = [];
-    if (el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle') {
-      out.push(`<span>${I.area}${formatArea(_elAreaKm2(el))}</span>`);
-      let per = 0;
-      if (el.type === 'circle') per = 2 * Math.PI * (el.radius || 0);
-      else if (Array.isArray(el.points) && el.points.length > 2) {
-        const p = el.points;
-        for (let i = 0; i < p.length; i++) per += map.distance(p[i], p[(i + 1) % p.length]);
-      }
-      if (per) out.push(`<span>${I.perim}${formatDist(per)}</span>`);
-    } else if (el.type === 'line' && Array.isArray(el.points) && el.points.length > 1) {
-      let m = 0;
-      for (let i = 1; i < el.points.length; i++) m += map.distance(el.points[i - 1], el.points[i]);
-      out.push(`<span>${I.len}${formatDist(m)}</span>`);
-    }
-    return out.join('');
-  }
-  function cardHtml(el) {
-    if (cardMode === 'edit') return `<div class="mmc">
-      <input id="mmcName" value="${escHtml(el.name || '')}" placeholder="Название">
-      <textarea id="mmcNotes" placeholder="Описание">${escHtml(el.notes || '')}</textarea>
-      <div class="mmc-btns"><button class="pri" data-c="save">Сохранить</button><button data-c="cancel">Отмена</button></div></div>`;
-    if (cardMode === 'style') return `<div class="mmc mmc-st">${styleBody(el)}</div>`;
-    const nm = (el.name || '').trim();
-    return `<div class="mmc">
-      <div class="mmc-head"><div class="mmc-title${nm ? '' : ' empty'}">${nm ? escHtml(nm) : 'Без названия'}</div>
-        <button class="mmc-x" data-c="close" aria-label="Закрыть"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-      ${el.notes ? `<div class="mmc-notes">${escHtml(el.notes)}</div>` : ''}
-      <div class="mmc-foot"><div class="mmc-stats">${stats(el)}</div>
-        <div class="mmc-acts"><button data-c="style" aria-label="Стиль">${I.bucket}</button><button data-c="edit" aria-label="Изменить">${I.pencil}</button><button class="danger" data-c="del" aria-label="Удалить">${I.trash}</button></div></div></div>`;
-  }
-  // ── Стиль (ведро) — у тому самому пузирі: колір, заливка й обводка з перемикачами,
-  //    прозорість у %, товщина в px. Карта при цьому не рухається (autoPan лише при відкритті) ──
-  function styleBody(el) {
-    const head = `<div class="mmc-style-h">${el.type === 'marker' ? 'Значок' : 'Стиль'}<button class="mmc-x" data-c="back" aria-label="Назад"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
-    const more = `<button class="mmc-more" data-c="all">Все настройки</button>`;
-    if (el.type === 'marker')
-      return head + `<div class="mmc-icons">${ICON_CHOICES.map(c => `<div class="${!el.photo && c === el.emoji ? 'on' : ''}" data-ico="${c}">${_iconGlyph(c, 22)}</div>`).join('')}</div>` + more;
-    const poly = el.type === 'polygon' || el.type === 'boundary' || el.type === 'circle';
-    const pct = v => Math.round(v * 100);
-    const sl = (prop, val, min, max, step, unit, shown) => `<div class="mmc-sl"><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-r="${prop}" data-u="${unit}"><span class="mmc-val">${shown}</span></div>`;
-    const sec = (label, on, key, inner) => `<div class="mmc-sec${on ? '' : ' off'}"><div class="mmc-sec-h"><span>${label}</span><button class="ios-sw${on ? ' on' : ''}" data-t="${key}" aria-label="${label}"><i></i></button></div>${inner}</div>`;
-    let rows = '';
-    if (poly) {
-      const fillOn = !_fillOff(el), strokeOn = !el.strokeOff;
-      const fo = pct(el.opacity ?? 0.25), so = pct(el.strokeOpacity ?? 1), w = el.weight ?? 2;
-      rows = sec('Заливка', fillOn, 'fill', sl('opacity', fo, 0, 100, 1, '%', fo + '%'))
-           + sec('Обводка', strokeOn, 'stroke', sl('strokeOpacity', so, 0, 100, 1, '%', so + '%') + sl('weight', w, 0.5, 12, 0.5, ' px', w + ' px'));
-    } else if (el.type === 'line') {
-      const w = el.weight ?? 3;
-      rows = `<div class="mmc-sec"><div class="mmc-sec-h"><span>Толщина</span></div>${sl('weight', w, 0.5, 12, 0.5, ' px', w + ' px')}</div>`;
-    }
-    const color = paletteHtml(el.id, 'color', poly ? _elAllColor(el) : (el.color || ''));
-    return head + color + rows + more;
-  }
-  // Повні налаштування (шторка «Правка») для об'єкта картки — об'єкт гарантовано вибраний
-  function openAdvanced(id) {
-    hideCard();
-    if (selectedElement !== id) _selOrig(id);
-    openMobSheet('mobSheetProps');
-    renderMobProps();
-  }
-
-  function showCard(id, keepMode) {
-    const el = findEl(id);
-    if (!el) { hideCard(); return; }
-    if (!keepMode) cardMode = 'view';
-    if (!card) {
-      card = L.popup({ className: 'mm-pop', closeButton: false, autoPan: true, autoPanPadding: [16, 150], maxWidth: 340, minWidth: 250, offset: [0, el.type === 'marker' ? -14 : -6] });
-      card.on('remove', () => { if (cardMode !== 'swap') cardMode = 'view'; });
-    }
-    const same = card._mmId === id && card.isOpen();
-    if (!same) card._mmBase = anchorFor(el);
-    // карту під картку підсуваємо лише при відкритті; зміна вигляду (ведро) карту не рухає
-    card.options.autoPan = !same;
-    card.setLatLng(card._mmBase).setContent(cardHtml(el));
-    card._mmId = id;
-    if (!card.isOpen()) card.openOn(map);
-    if (cardMode === 'style') fitCard();   // Leaflet уже переклав пузир синхронно — міряємо одразу
-  }
-  // Пузир зі стилем вищий: якщо згори не вміщається (під верхньою панеллю) — опускаємо
-  // сам пузир нижче, карта стоїть на місці
-  function fitCard() {
-    if (!card || !card.isOpen()) return;
-    const box = card.getElement();
-    if (!box) return;
-    const limit = document.getElementById('mmTop').getBoundingClientRect().bottom + 8;
-    const r = box.getBoundingClientRect();
-    if (r.top >= limit) return;
-    const p = map.latLngToContainerPoint(card.getLatLng()).add([0, limit - r.top]);
-    card.setLatLng(map.containerPointToLatLng(p));
-  }
-  function hideCard() { if (card && card.isOpen()) map.closePopup(card); }
-  function focusEl(id) {
-    const el = findEl(id), l = mapLayers[id];
-    if (!el || !l) return;
-    lastLL = null;
-    if (l.getBounds) map.fitBounds(l.getBounds(), { padding: [40, 40], maxZoom: 13, animate: true });
-    else if (l.getLatLng) map.setView(l.getLatLng(), Math.max(map.getZoom(), 9));
-    selectElement(id);
-  }
-  // Режим «Правка кнопкой»: увімкнено — картка не вискакує сама, її відкриває олівець праворуч
-  // від лінійки; вимкнено — картка-пузир при виборі об'єкта (як у My Maps)
-  let editBtnMode = false;
-  try { editBtnMode = localStorage.getItem('mapchrono_mm_editbtn') === '1'; } catch (e) {}
-  function syncEditMode() {
-    document.documentElement.classList.toggle('mm-editbtn-on', editBtnMode);
-    const it = document.getElementById('fmEditItem');
-    if (it) it.querySelector('.ios-sw').classList.toggle('on', editBtnMode);
-    const b = top.querySelector('[data-a="edit"]');
-    if (b) b.disabled = !selectedElement;
-  }
-  (function () {
-    const trim = document.getElementById('fmTrimItem');
-    if (!trim) return;
-    const it = document.createElement('button');
-    it.className = 'file-menu-item mob-only';
-    it.id = 'fmEditItem';
-    it.innerHTML = `<span class="fm-ico">${I.pencil}</span><span><b>Правка кнопкой</b></span><span class="ios-sw fm-sw"><i></i></span>`;
-    it.addEventListener('click', () => {
-      editBtnMode = !editBtnMode;
-      try { localStorage.setItem('mapchrono_mm_editbtn', editBtnMode ? '1' : '0'); } catch (e) {}
-      if (editBtnMode) hideCard(); else if (selectedElement) showCard(selectedElement);
-      syncEditMode();
-    });
-    trim.after(it);
-  })();
-  syncEditMode();
-  // Виділення ↔ картка
-  const _selOrig = selectElement;
-  selectElement = function (id) {
-    _selOrig.apply(this, arguments);
-    syncEditMode();
-    if (activeTool !== 'select') return;
-    if (!id) { hideCard(); return; }
-    if (editBtnMode) { if (card && card.isOpen() && card._mmId !== id) hideCard(); return; }
-    showCard(id, card && card._mmId === id && card.isOpen());
-  };
-  // Дії в картці
-  document.addEventListener('click', e => {
-    const box = e.target.closest('.mm-pop');
-    if (!box || !card) return;
-    const id = card._mmId, el = findEl(id);
-    if (!el) return;
-    const c = e.target.closest('[data-c]');
-    const ico = e.target.closest('[data-ico]');
-    const tg = e.target.closest('[data-t]');
-    // колір: вбудований onclick палітри спрацює сам, потім перемалюємо стиль
-    if (e.target.closest('.color-swatch')) { setTimeout(() => { if (cardMode === 'style') showCard(id, true); }, 0); return; }
-    if (!c && !ico && !tg) return;
-    // Картка зараз перемалюється, і натиснута кнопка випаде з DOM — тоді Leaflet уже
-    // не впізнає, що клік був у картці, і прийме його за тап по карті (зняв би виділення)
-    e.stopPropagation();
-    if (ico) { updateElProp(id, 'photo', null); updateElProp(id, 'emoji', ico.dataset.ico); showCard(id, true); return; }
-    if (tg) {
-      if (tg.dataset.t === 'fill') setFillOn(id, _fillOff(el));
-      else updateElProp(id, 'strokeOff', !el.strokeOff);
-      cardMode = 'style'; showCard(id, true);
-      return;
-    }
-    const k = c.dataset.c;
-    if (k === 'style') { cardMode = cardMode === 'style' ? 'view' : 'style'; showCard(id, true); }
-    else if (k === 'close') { hideCard(); }   // виділення лишається
-    else if (k === 'edit') { openAdvanced(id); }   // олівець — одразу повні налаштування
-    else if (k === 'back' || k === 'cancel') { cardMode = 'view'; showCard(id, true); }
-    else if (k === 'save') {
-      const nm = document.getElementById('mmcName').value, nt = document.getElementById('mmcNotes').value;
-      if (nm !== (el.name || '')) updateElProp(id, 'name', nm);
-      if (nt !== (el.notes || '')) updateElProp(id, 'notes', nt);
-      cardMode = 'view'; showCard(id, true);
-    }
-    else if (k === 'del') { hideCard(); deleteSelected(); }
-    else if (k === 'all') { openAdvanced(id); }
-  }, true);   // capture: Leaflet не пускає кліки з картки далі
-  document.addEventListener('input', e => {
-    const r = e.target.closest && e.target.closest('.mm-pop input[type=range]');
-    if (!r || !card) return;
-    const v = parseFloat(r.value), p = r.dataset.r;
-    updateElProp(card._mmId, p, p === 'weight' ? v : v / 100);
-    const out = r.parentElement.querySelector('.mmc-val');
-    if (out) out.textContent = v + r.dataset.u;
-  });
-  // Перемалювання панелі, коли вона відкрита (зміни моменту, об'єктів)
-  const _rrOrig = renderRightPanel;
-  renderRightPanel = function () {
-    _rrOrig.apply(this, arguments);
-    if (document.documentElement.classList.contains('mm-open')) renderDrawer();
-  };
-})();
-</script>
-
 </body>
 </html>
