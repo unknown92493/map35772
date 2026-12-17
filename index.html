@@ -5002,8 +5002,8 @@ function _normalizePoly(el) {
   return true;
 }
 
-// ─── ВЫДЕЛЕНИЕ: своя обводка объекта становится белой ───
-// Меняется только слой на карте, в данных цвет прежний; при снятии выбора всё возвращается.
+// ─── ВЫДЕЛЕНИЕ ───
+// Полигон и линия: только точки. Круг и граница: своя обводка толще. Данные не меняются.
 let _selLayer = null;
 function _syncSel() {
   const l = selectedElement ? mapLayers[selectedElement] : null;
@@ -5016,11 +5016,11 @@ function _syncSel() {
   _selLayer = next;
   if (!next || next._selOld) return;
   const o = next.options, el = findEl(selectedElement);
-  next._selOld = { color: o.color, opacity: o.opacity, stroke: o.stroke, weight: o.weight };
-  const st = { color: '#ffffff', opacity: 1, weight: (o.weight || 0) + 1 };   // чуть толще своей
-  // обводка выключена: у полигона выбор видно по точкам, у круга и границы точек нет — показываем линию
-  if (o.stroke === false && el && el.type !== 'polygon') st.stroke = true;
-  next.setStyle(st);
+  // У полигона и линии выбор видно по точкам — обводка остаётся как есть.
+  // У круга и границы точек нет — своя обводка становится толще (обводка выключена — появляется)
+  if (!el || (el.type !== 'circle' && el.type !== 'boundary')) return;
+  next._selOld = { stroke: o.stroke, weight: o.weight };
+  next.setStyle({ stroke: true, weight: (o.stroke === false ? 1 : (o.weight || 0)) + 2 });
 }
 
 // ─── ФОРМА ОБВОДКИ: волна и угловатость ───
@@ -11024,7 +11024,7 @@ function _sheetDragInit() {
       body.addEventListener('touchstart', e => {
         ty0 = null;
         if (e.touches.length !== 1 || body.scrollTop > 0) return;
-        if (e.target.closest('input, textarea, select')) return;
+        if (e.target.closest('input, textarea, select, .ly-grip')) return;   // ручка строки списка — перестановка, не шторка
         ty0 = e.touches[0].clientY; tx0 = e.touches[0].clientX; tdy = 0; decided = false; tdrag = false;
       }, { passive: true });
       body.addEventListener('touchmove', e => {
