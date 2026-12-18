@@ -5248,6 +5248,21 @@ function _shapeOf(el) {
   });
 })();
 
+// Как выглядит полигон: параметры слоя и узор заливки. Одно место и для карты, и для предпоказа при рисовании
+function _polyLook(el, col) {
+  const w = el.weight != null ? el.weight : 2, fillCol = el.fillColor || col, op = el.opacity ?? 0.25;
+  const opts = { color: el.strokeColor || col, fillColor: fillCol, fillOpacity: op, weight: w, opacity: el.strokeOpacity ?? 1 };
+  if (el.strokeOff) opts.stroke = false;   // обводка вимкнена
+  const dash = buildDashArray(el.strokeStyle, w);
+  if (dash) opts.dashArray = dash;
+  const fillOff = _fillOff(el), pattern = !fillOff && el.fillStyle && el.fillStyle !== 'solid';
+  if (fillOff || pattern) opts.fillOpacity = 0;   // вимкнена заливка — прозора, але клік усередині працює
+  const shape = _shapeOf(el);
+  if (shape) { opts.mcShape = shape; opts.noClip = true; }   // обрезка по экрану сдвигала бы скругления и волну
+  Object.assign(opts, _strokeEnds(el));
+  return { opts, pat: pattern ? { type: el.fillStyle, color: ntNormColor(fillCol), op } : null };
+}
+
 function addElementToMap(el, snapColor) {
   const col = el.color || snapColor || '#00d4aa';
   let layer, place;
@@ -5288,30 +5303,18 @@ function addElementToMap(el, snapColor) {
   } else if (el.type === 'polygon' || el.type === 'boundary') {
     // Межа (boundary) рендериться так само, як полігон — має всі його властивості,
     // але без редагування вершин (див. showVertexMarkers / drag нижче).
-    const pw = (el.weight != null) ? el.weight : 2;
-    const strokeCol = el.strokeColor || col;
-    const fillCol = el.fillColor || col;
-    const dashArr = buildDashArray(el.strokeStyle, pw);
-    const polyOpts = { color: strokeCol, fillColor: fillCol, fillOpacity: el.opacity ?? 0.25, weight: pw, opacity: el.strokeOpacity ?? 1 };
-    if (el.strokeOff) polyOpts.stroke = false;   // обводка вимкнена
-    if (dashArr) polyOpts.dashArray = dashArr;
-    const fillOff = _fillOff(el);
-    const pattern = !fillOff && el.fillStyle && el.fillStyle !== 'solid';
-    if (fillOff || pattern) polyOpts.fillOpacity = 0;   // вимкнена заливка — прозора, але клік усередині працює
+    const { opts: polyOpts, pat } = _polyLook(el, col);
     // Патернові заливки працюють лише в SVG — тільки такі шари рендеримо через SVG,
     // решта полігонів іде на швидкий Canvas (preferCanvas).
     place = _placeOpts(el, polyOpts);
     const onSvg = !!polyOpts.renderer;   // путь над метками — в своей SVG-панели
-    const shape = _shapeOf(el);
-    if (shape) { polyOpts.mcShape = shape; polyOpts.noClip = true; }   // обрезка по экрану сдвигала бы скругления и волну
-    Object.assign(polyOpts, _strokeEnds(el));
     layer = L.polygon(polyGeom(el), polyOpts);
-    if (pattern && onSvg) {
+    if (pat && onSvg) {
       layer._fillStyle = el.fillStyle;
-      layer._fillColor = fillCol;
-      layer._fillOpacity = el.opacity ?? 0.25;
+      layer._fillColor = el.fillColor || col;
+      layer._fillOpacity = pat.op;
       layer._elId = el.id;
-    } else if (pattern) layer._mcPat = { type: el.fillStyle, color: ntNormColor(fillCol), op: el.opacity ?? 0.25 };
+    } else if (pat) layer._mcPat = pat;
     // пузирок-підказку над об'єктом прибрано (02.12.2026, просьба власника)
   } else if (el.type === 'circle') {
     const cw = (el.weight != null) ? el.weight : 2;
@@ -5789,30 +5792,43 @@ function _draftClearLayers() {
 }
 
 // Лінії контуру. Шари не перестворюються — лише отримують нову геометрію.
+// Вид черновика — как у полигона, к которому добавляем (обводка, толщина, вид линии, заливка, узор,
+// угловатость), без цели — как у нового полигона. Вырезание — всегда тонкий пунктир: иначе его не видно
+function _draftLook() {
+  const { line, fill } = _draftColors();
+  if (_draftErase()) return { opts: { color: line, fillColor: fill, fillOpacity: 0.07, weight: 1, opacity: 1, dashArray: '10,7', lineCap: 'round', lineJoin: 'round' }, pat: null };
+  const t = activeTool === 'area' ? _areaTarget() : null;
+  return _polyLook(t || { type: 'polygon', color: line, weight: 1, opacity: 0.25 }, t ? t.color || DEFAULT_COLOR : line);
+}
+// Полигон, к которому добавляем (для turf); null — вычитать не нужно или слишком тяжело на каждое движение
+function _draftOverTarget() {
+  if (activeTool !== 'area' || _draftErase() || !window.turf || _draftL.look.opts.mcShape) return null;
+  const t = _areaTarget();
+  if (!t || _polyRingList(t).reduce((a, q) => a + q.ring.length, 0) > 1500) return null;
+  try { return elToTurf(t); } catch (e) { return null; }
+}
+function _draftRound() { const m = _draftL && _draftL.look.opts.mcShape; return m ? m.round : 0; }
 function _draftDrawLines() {
   const pts = drawingPoints;
   if (!pts.length) { if (_draftL) { Object.values(_draftL).forEach(l => map.removeLayer(l)); _draftL = null; } return; }
-  const { line: col, fill: fillCol } = _draftColors();
-  const erase = _draftErase();
   const ruler = activeTool === 'ruler';
-  const key = col + '|' + fillCol + '|' + erase + '|' + ruler;
+  const closed = _draftClosed(), ring = closed && pts.length >= 3;   // фигура замкнута — сторона к первой точке такая же, как остальные
+  const look = ruler ? { opts: { color: RULER_COLOR, weight: 2, opacity: 0.9, dashArray: '8,4', lineCap: 'butt', lineJoin: 'round' }, pat: null } : _draftLook();
+  const key = JSON.stringify([look, ring]);
   if (!_draftL || _draftL.key !== key) {
     if (_draftL) Object.values(_draftL).forEach(l => map.removeLayer(l));
-    const base = { interactive: false, lineCap: 'round', lineJoin: 'round' };
-    const lineOpts = ruler ? { color: col, weight: 2, opacity: 0.9, dashArray: '8,4', lineCap: 'butt' } : { color: col, weight: 1, opacity: 1 };
-    if (erase) lineOpts.dashArray = '10,7';
+    const o = look.opts, quiet = { interactive: false };
     _draftL = {
-      fill:   L.polygon([], Object.assign({}, base, { stroke: false, fillColor: fillCol, fillOpacity: erase ? 0.07 : 0.25 })).addTo(map),
-      next:   L.polygon([], Object.assign({}, base, { stroke: false, fillColor: fillCol, fillOpacity: erase ? 0.03 : 0.08 })).addTo(map),   // что добавит или отрежет следующая точка
-      line:   L.polyline([], Object.assign({}, base, lineOpts)).addTo(map),
-      rubber: L.polyline([], Object.assign({}, base, { color: col, weight: 2, opacity: 0.9, dashArray: '6,6' })).addTo(map),
+      fill:   L.polygon([], Object.assign({}, o, quiet, { stroke: false })).addTo(map),
+      next:   L.polygon([], Object.assign({}, quiet, { stroke: false, fillColor: o.fillColor, fillOpacity: (look.pat ? look.pat.op : o.fillOpacity) * 0.35 })).addTo(map),   // что добавит или отрежет следующая точка
+      line:   (ring ? L.polygon : L.polyline)([], Object.assign({}, o, quiet, { fill: false })).addTo(map),
+      rubber: L.polyline([], Object.assign({}, quiet, { color: o.color, weight: 2, opacity: 0.9, dashArray: '6,6' })).addTo(map),
     };
+    if (look.pat) _draftL.fill._mcPat = look.pat;
     Object.defineProperty(_draftL, 'key', { value: key, enumerable: false });
+    Object.defineProperty(_draftL, 'look', { value: look, enumerable: false });
   }
-  const closed = _draftClosed();
-  // Фигура замкнута — сторона от последней точки к первой такая же, как остальные
-  const outline = closed && pts.length >= 3 ? pts.concat([pts[0]]) : pts;
-  _draftL.line.setLatLngs(outline);
+  _draftL.line.setLatLngs(pts);
   if (ruler) _rulerSync();
   _draftDrawRubber();
 }
@@ -5837,6 +5853,17 @@ function _draftDrawRubber() {
       } catch (e) { next = []; fill = pts; /* точки на одной линии — обычная заливка */ }
     }
   }
+  // Добавляем к полигону: под ним не закрашиваем второй раз — цвет как будет после добавления
+  const tf = _draftOverTarget();
+  if (tf && fill.length) {
+    const minus = g => {
+      const f = g === pts ? turf.polygon([_geoRing(pts)]) : turf.multiPolygon(g.map(q => q.map(_geoRing)));
+      return turfToParts(turf.difference(f, tf)).map(q => [q.outer].concat(q.holes || []));
+    };
+    try { fill = minus(fill); if (next.length) next = minus(next); } catch (e) { /* остаётся с наложением */ }
+  }
+  // скругление и волна — только у целого контура, не у его кусков
+  if (_draftL.look.opts.mcShape) _draftL.fill.options.mcShape = fill === pts ? _draftL.look.opts.mcShape : undefined;
   _draftL.fill.setLatLngs(fill);
   _draftL.next.setLatLngs(next);
 }
@@ -5867,17 +5894,20 @@ function renderDraft() {
   _draftDrawLines();
   const pts = drawingPoints;
 
+  const round = _draftRound(), ring = _draftClosed() && pts.length >= 3;
+  const shown = i => round ? _ptShown(drawingPoints, i, ring, round) : drawingPoints[i];   // при скруглении точка — на изгибе, как у готового полигона
   pts.forEach((p, i) => {
-    const m = L.marker(p, { icon: _draftIcon('pt'), draggable: true, zIndexOffset: 2000, keyboard: false }).addTo(map);
+    const m = L.marker(shown(i), { icon: _draftIcon('pt'), draggable: true, zIndexOffset: 2000, keyboard: false }).addTo(map);
     // клік по ручці не повинен додавати нову точку під нею
     m.on('click', ev => L.DomEvent.stopPropagation(ev));
     // Позиція курсора до перетягування застаріла — гумка з'явиться знову з рухом миші
     m.on('dragstart', () => { _ghostsDim(true); _draftDragging = true; _draftCursor = null; _draftDrawRubber(); });
     m.on('drag', ev => {
-      const ll = ev.target.getLatLng();
+      const at = ev.target.getLatLng(), ll = round ? _ptFromShown(drawingPoints, i, ring, round, at) : at;
       const s = getSnapPoint(ll.lat, ll.lng, null);
-      if (s) { m.setLatLng([s.lat, s.lng]); }
       drawingPoints[i] = s ? [s.lat, s.lng] : [ll.lat, ll.lng];
+      if (s) m.setLatLng(shown(i));
+      if (round) _draftHandles.forEach((h, k) => { if (h !== m) h.setLatLng(shown(k)); });
       _draftScheduleLines();
       _draftGhosts.forEach(g => { if (g._a === i || g._b === i) g.setLatLng(_draftMid(g._a, g._b)); });
     });
@@ -6998,10 +7028,13 @@ function polyStyleHtml(el) {
         <div class="form-group"><label class="form-label">ЦВЕТ ОБВОДКИ</label>${paletteHtml(id, 'strokeColor', strokeColor)}</div>
         ${sliderHtml(id, 'Прозрачность', 'strokeOpacity', pct(el.strokeOpacity ?? 1), 0, 100, 1, '%')}
         ${sliderHtml(id, 'Толщина', 'weight', el.weight ?? 2, 0.1, 20, 0.1, 'px')}
-        ${el.type === 'circle' ? '' : sliderHtml(id, 'Угловатость', 'angular', pct(el.angular ?? 1), 0, 100, 1, '%')}
         <div class="form-group"><label class="form-label">ТИП ОБВОДКИ</label>${_strokeChipsHtml(el)}</div>
       </div>
     </div>
+    ${el.type === 'circle' ? '' : `<div class="pg-sec">
+      <div class="pt-toggle"><span>Форма</span></div>
+      ${sliderHtml(id, 'Угловатость', 'angular', pct(el.angular ?? 1), 0, 100, 1, '%')}
+    </div>`}
     ${zoomVisHtml(el)}`;
 }
 
@@ -7529,6 +7562,7 @@ const _STY_TYPE_WORDS = {
 const _STY_GROUPS = [
   { key: 'fill',    types: ['polygon', 'circle'], label: 'Заливка',       sub: 'цвет, тип, прозрачность' },
   { key: 'stroke',  types: ['polygon', 'circle'], label: 'Обводка',       sub: 'цвет, тип, толщина, вкл/выкл' },
+  { key: 'shape',   types: ['polygon'],           label: 'Форма',         sub: 'угловатость' },
   { key: 'lcolor',  types: ['line'],              label: 'Цвет линии',   sub: '' },
   { key: 'lweight', types: ['line'],              label: 'Вид линии', sub: 'толщина, тип, прозрачность, угловатость' },
 ];
@@ -7684,7 +7718,8 @@ function _styApply() {
   const stroke = src.strokeColor || src.color || DEFAULT_COLOR;
   const apply = t => {
     if (g.has('fill'))    { t.fillColor = fill; setOrDel(t, 'fillStyle', src.fillStyle); setOrDel(t, 'opacity', src.opacity); setOrDel(t, 'fillOff', src.fillOff); }
-    if (g.has('stroke'))  { t.strokeColor = stroke; setOrDel(t, 'strokeStyle', src.strokeStyle); setOrDel(t, 'weight', src.weight); setOrDel(t, 'strokeOff', src.strokeOff); if (t.type !== 'circle') setOrDel(t, 'angular', src.angular); }
+    if (g.has('stroke'))  { t.strokeColor = stroke; setOrDel(t, 'strokeStyle', src.strokeStyle); setOrDel(t, 'weight', src.weight); setOrDel(t, 'strokeOff', src.strokeOff); }
+    if (g.has('shape') && t.type !== 'circle') setOrDel(t, 'angular', src.angular);
     if (g.has('lcolor'))  { t.color = src.color || DEFAULT_COLOR; }
     if (g.has('lweight')) { for (const k of ['weight', 'strokeStyle', 'strokeOpacity', 'angular']) setOrDel(t, k, src[k]); }
   };
@@ -11283,9 +11318,10 @@ function _swSections(el) {
     + sec('Обводка', lbl('Цвет') + paletteHtml(id, 'strokeColor', sc)
       + sliderHtml(id, 'Прозрачность', 'strokeOpacity', pct(el.strokeOpacity ?? 1), 0, 100, 1, '%')
       + sliderHtml(id, 'Толщина', 'weight', el.weight ?? 2, 0.5, 12, 0.1, 'px')
-      + (el.type === 'circle' ? '' : sliderHtml(id, 'Угловатость', 'angular', pct(el.angular ?? 1), 0, 100, 1, '%'))
       + lbl('Тип') + `<div class="sw-types">${_STROKE_TYPES.map(([t, l]) => _typeBtn('stroke', t, l, el.strokeStyle || 'solid', 'strokeStyle', id, sc)).join('')}</div>`,
-      strokeOn, `updateElProp('${id}','strokeOff',${strokeOn});_swRender()`);
+      strokeOn, `updateElProp('${id}','strokeOff',${strokeOn});_swRender()`)
+    // угловатость — форма самого полигона: работает и без обводки
+    + (el.type === 'circle' ? '' : sec('Форма', sliderHtml(id, 'Угловатость', 'angular', pct(el.angular ?? 1), 0, 100, 1, '%')));
 }
 // Шторка свойств на телефоне: карточка-превью, статистика, дальность
 function mobCardHtml(el) {
@@ -12307,8 +12343,12 @@ function _areaOnMove(e) {
   requestAnimationFrame(() => {
     s.raf = false;
     if (_areaStroke !== s || s.lls.length < 2) return;
-    const { line: col, fill: fillCol } = _draftColors();
-    if (!s.layer) s.layer = L.polygon(s.lls, { color: col, weight: 1, fillColor: fillCol, fillOpacity: _draftErase() ? 0.07 : 0.25, dashArray: _draftErase() ? '10,7' : null, interactive: false }).addTo(map);
+    if (!s.layer) {
+      const look = _draftLook();
+      s.layer = L.polygon(s.lls, Object.assign({}, look.opts, { interactive: false }));
+      if (look.pat) s.layer._mcPat = look.pat;
+      s.layer.addTo(map);
+    }
     else s.layer.setLatLngs(s.lls);
   });
 }
