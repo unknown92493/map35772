@@ -309,7 +309,6 @@
   .snap-nav-btn { transition: opacity 0.35s ease, background 0.15s, color 0.15s; }
   .snap-nav-btn.dbl:disabled { opacity: 1; }
   .snap-badge-date { font-family: var(--font-head); font-size: 13px; font-weight: 600; color: var(--accent); min-width: 140px; text-align: center; }
-  .snap-badge-label { font-size: 10px; color: var(--text2); text-align: center; }
 
   /* ─── DRAFT BAR (малювання полігона / лінії / області) ─── */
   .draft-bar {
@@ -2539,6 +2538,10 @@ html.md .nav-pill { width: 48px; height: 48px; padding: 0 !important; display: f
 html.md .nav-pill .snap-nav-btn { width: 100%; height: 100%; }
 html.md .map-snap-badge { height: 48px; min-height: 0; padding: 0 !important; box-sizing: border-box; }
 html.md .snap-badge-mid { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 0 4px; }
+html.md .map-snap-badge .snap-badge-mid { width: 136px; }
+#map { isolation: isolate; }   /* подпись карты (z 1000 у Leaflet) — под кнопками и шторками */
+html.md .snap-badge-date { font-size: 19px; line-height: 24px; }
+html.md .sbd-txt { display: inline-block; }
 html.md .hist-pill, html.md .copy-pill { height: 48px; box-sizing: border-box; align-items: center; }
 html.md .nav-pill:has(#nextSnap.mm-plus) { background: var(--pri) !important; box-shadow: var(--e3) !important; }
 html.md .snap-nav-btn.holding::after { inset: 0; padding: 3px; border-radius: var(--rt); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
@@ -2564,6 +2567,7 @@ html.md .file-menu-item .fm-ico svg.ico { width: 22px; height: 22px; }
 .side-drawer.open { transform: none; visibility: visible; transition: transform 0.34s cubic-bezier(0.05, 0.7, 0.1, 1), visibility 0s; }
 .sd-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 8px 20px; flex-shrink: 0; }
 .sd-head b { flex: 1; font: 400 22px/28px var(--font-head); }
+.sd-head b small, .mob-sheet-title span small { display: block; font: 400 13px/18px var(--font-head); color: var(--onv); }
 .sd-x { width: 40px; height: 40px; border: 0; background: transparent; color: var(--onv); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
 .side-drawer .sd-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 12px 20px; overscroll-behavior: contain; }
 .set-h { font: 500 14px/20px var(--font-head); color: var(--pri); padding: 16px 8px 6px; }
@@ -2587,12 +2591,12 @@ html.md .file-menu-item .fm-ico svg.ico { width: 22px; height: 22px; }
     font: 500 14px/20px var(--font-head); white-space: nowrap; }
   html.md .mob-float.create-btn.busy { background: var(--pri) !important; color: var(--onpri); }
   .ui-hidden .mob-float.create-btn, .ui-hidden .mob-float.list-btn { display: none; }
-  html.md .map-bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+  html.md .map-bottom { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
   html.md .mob-sheet { bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); z-index: 910; border-radius: var(--rw) var(--rw) 0 0 !important; max-height: 78dvh; }
   html.md .mob-backdrop { z-index: 900; background: rgba(0,0,0,0.5); }
   html.md .mob-sheet.tall { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)) !important; }
-  html.md .draft-bar { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
-  html.md .map-wrap .map-coords { bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important; }
+  html.md .draft-bar { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  html.md .map-wrap .map-coords { bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important; }
   html.md .modal { border-radius: var(--rw) var(--rw) 0 0 !important; }
   html.md .modal.nmd-box, html.md .modal.sw-box, html.md .modal.cp-box, html.md .modal.ci-box, html.md .modal.ac-box { border-radius: var(--rw) !important; }
   html.md .newterr-panel { max-height: calc(100dvh - 150px) !important; }
@@ -2765,7 +2769,6 @@ html.md .file-menu-item .fm-ico svg.ico { width: 22px; height: 22px; }
     <div class="map-snap-badge" id="snapBadge">
       <div class="snap-badge-mid" onclick="openMoments()" title="Моменты">
         <div class="snap-badge-date" id="snapBadgeDate">Нет снимков</div>
-        <div class="snap-badge-label" id="snapBadgeLabel"></div>
       </div>
     </div>
     <div class="nav-pill">
@@ -2902,7 +2905,7 @@ html.md .file-menu-item .fm-ico svg.ico { width: 22px; height: 22px; }
   </div>
 </aside>
 <aside class="side-drawer" id="mobSheetElements" aria-label="Элементы">
-  <div class="sd-head"><b>Элементы</b><button class="sd-x" onclick="closeMobSheets()" aria-label="Закрыть"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="sd-head"><b>Элементы<small id="elCount"></small></b><button class="sd-x" onclick="closeMobSheets()" aria-label="Закрыть"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="sd-body mob-sheet-body" id="mobElementsContent"></div>
 </aside>
 
@@ -2921,7 +2924,7 @@ html.md .file-menu-item .fm-ico svg.ico { width: 22px; height: 22px; }
 <div class="mob-sheet" id="mobSheetTimeline">
   <div class="mob-sheet-handle"></div>
   <div class="mob-sheet-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-    <span>Моменты</span>
+    <span>Моменты<small id="momCount"></small></span>
     <button class="snap-sel-toggle snap-sel-ico" id="mobSnapSelToggle" onclick="toggleSnapSelMode()" hidden aria-label="Выбрать"></button>
   </div>
   <div class="mob-sheet-body">
@@ -4506,14 +4509,12 @@ let _badgeIdx = null;
 function _badgeAnim(dir) {
   // лише текст: плашка «1/2» стоїть абсолютно в куті кнопки — transform на всьому
   // блоці дати робив його контейнером для неї, і плашка стрибала під час анімації
-  ['#snapBadgeDate .sbd-txt', '#snapBadgeLabel'].forEach((sel, k) => {
-    const n = document.querySelector(sel);
-    if (!n || !n.animate) return;
-    n.animate([
-      { transform: `translateX(${dir * (k ? 10 : 16)}px)`, opacity: 0.15, filter: 'blur(2px)' },
-      { transform: 'none', opacity: 1, filter: 'blur(0)' },
-    ], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-  });
+  const n = document.querySelector('#snapBadgeDate .sbd-txt');
+  if (!n || !n.animate) return;
+  n.animate([
+    { transform: `translateX(${dir * 16}px)`, opacity: 0.15, filter: 'blur(2px)' },
+    { transform: 'none', opacity: 1, filter: 'blur(0)' },
+  ], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 
 function updateSnapBadge() {
@@ -4524,14 +4525,12 @@ function updateSnapBadge() {
   
   if (snap) {
     document.getElementById('snapBadgeDate').innerHTML = `<span class="sbd-txt">${formatDate(snap.date)}</span>` + snapSeqBadge(snap);
-    document.getElementById('snapBadgeLabel').textContent = `${snapIdx+1} из ${state.snapshots.length}`;
     // анімація — після заміни тексту (інакше анімувався вже прибраний span)
     if (_badgeIdx != null && _badgeIdx !== snapIdx) _badgeAnim(snapIdx > _badgeIdx ? 1 : -1);
     _badgeIdx = snapIdx;
     _snapGesturesInit();
   } else {
     document.getElementById('snapBadgeDate').textContent = 'Нет моментов';
-    document.getElementById('snapBadgeLabel').textContent = 'Нажмите «+», чтобы добавить';
     document.getElementById('snapBadgeDate').style.color = 'var(--accent)';
   }
 }
@@ -11134,10 +11133,11 @@ function closeMobSheets() {
   list.addEventListener('pointercancel', end);
 })();
 function renderMobTimeline() {
-  const list = document.getElementById('mobTimelineList');
+  const list = document.getElementById('mobTimelineList'), total = state.snapshots.length;
+  document.getElementById('momCount').textContent = `${total} ${snapWord(total)}`;
 
   if (!state.snapshots.length) {
-    list.innerHTML = `<div class="empty-state"><div class="empty-icon"></div><div class="empty-text">Ещё нет снимков</div></div>`;
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon"></div><div class="empty-text">Ещё нет моментов</div></div>`;
     refreshSnapSelUI();
     return;
   }
@@ -11541,6 +11541,8 @@ function layerListBind(box, onPick) {
 function renderMobElements() {
   const content = document.getElementById('mobElementsContent');
   content.innerHTML = layerListHtml();
+  const n = content.querySelectorAll('.ly-row').length;
+  document.getElementById('elCount').textContent = `${n} ${pluralUk(n, 'элемент', 'элемента', 'элементов')}`;
   layerListBind(content, id => { closeMobSheets(); selectElement(id); focusOnEl(id); });
 }
 
